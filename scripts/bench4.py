@@ -1,9 +1,43 @@
 """One controlled 4.x test using the villimikko receiver fixture."""
 import time
+import re
 import pathlib
 import argparse
 import serial
 from check_log import check
+
+EXPECTED = {'TXOFF':'TXOK off','TXON':'TXOK on','TXDEMO 1':'TXOK demo=1',
+            'TXDEMO 0':'TXOK demo=0','TXLONG 1':'TXOK long=1','TXRATE 27':'TXOK rate',
+            'TRACE START':'TXS records=0'}
+
+
+def validate(cmd, reply):
+    if cmd in EXPECTED:
+        valid = reply == EXPECTED[cmd]
+    elif cmd.startswith('TRACE ') and cmd[6:].isdigit():
+        valid = re.fullmatch(r'TXS(?: [0-9a-f]{36}){1,4}',reply)
+    else:
+        prefix = {'TXSERCH?':'channels us ', 'TXN?':'t=', 'TXW?':'why ',
+                  'TXACQ?':'acq ', 'TXHEAT?':'heat ', 'TRACE STOP':'records='}
+        valid = reply.startswith('TXS '+prefix[cmd])
+        if cmd == 'TXHEAT?':
+            valid = valid and 'on=0' in reply.split()
+    if not valid:
+        raise RuntimeError(f'{cmd} received {reply!r}')
+    return reply
+
+
+def shutdown(rx, ask, fixture):
+    errors = []
+    for cmd in ['TXOFF'] + (['TXDEMO 0'] if fixture else []) + ['TXHEAT?']:
+        try:
+            rx.reset_input_buffer()
+            ask(cmd)
+        except Exception as exc:
+            errors.append(str(exc))
+    if errors:
+        raise RuntimeError(f'Shutdown unconfirmed, reset both boards. {errors}')
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -12,7 +46,11 @@ def main():
     parser.add_argument('--log',required=True,type=pathlib.Path)
     parser.add_argument('--shielded-no-actuators',action='store_true',required=True)
     parser.add_argument('--telemetry', action='store_true')
+    parser.add_argument('--trace', action='store_true', help='requires the instrumented RX build')
+    parser.add_argument('--stop-c',type=int,help='abort before enabling replies at this RX sensor reading')
     parser.add_argument('--fixture',action='store_true')
+    parser.add_argument('--rx-gain',type=int,choices=range(64),metavar='0..63',
+                        help='TX telemetry receive index, requires profile build')
     args = parser.parse_args()
     if args.fixture: args.telemetry = True
     with args.log.open('x') as out, serial.Serial(args.rx,115200,timeout=.5) as rx, \
@@ -24,18 +62,27 @@ def main():
             rx.write((cmd+'\n').encode())
             reply=rx.readline().decode(errors='replace').strip()
             log('RX',cmd,reply)
-            if not reply.startswith(('TXOK','TXS ')):
-                raise RuntimeError(cmd)
-            return reply
+            return validate(cmd,reply)
         time.sleep(1)
         tx.reset_input_buffer()
         rx.reset_input_buffer()
         tx.write(b'STATUS\n')
         if not tx.readline().startswith(b'STATUS rf_build=1'):
             raise RuntimeError('Expected idle transmitter')
+        if args.rx_gain is not None:
+            tx.write(f'RXGAIN {args.rx_gain:02d}\n'.encode())
+            if tx.readline().strip()!=b'OK': raise RuntimeError('Profile firmware required')
+        tx.write(b'BUILD\n')
+        build = tx.readline().decode().strip()
+        log('TX',build)
+        if args.rx_gain is not None and f'rxgain={args.rx_gain}' not in build.split():
+            raise RuntimeError('Gain verification failed')
         ask('TXOFF')
-        ask('TXHEAT?')
+        heat = ask('TXHEAT?')
+        if args.stop_c is not None and int(heat.split('temp=')[1].split()[0]) >= args.stop_c:
+            raise RuntimeError(f'RX thermal stop at {args.stop_c} C. Allow cooling. {heat}')
         ask('TXRATE 27')
+        if args.trace: ask('TRACE START')
         ask('TXN?')
         try:
             if args.telemetry:
@@ -57,9 +104,13 @@ def main():
             ask('TXW?')
             ask('TXACQ?')
         finally:
-            ask('TXOFF')
-            if args.fixture: ask('TXDEMO 0')
-            ask('TXHEAT?')
+            shutdown(rx,ask,args.fixture)
+        if args.trace:
+            rows = int(ask('TRACE STOP').split('records=')[1])
+            if not 0 <= rows <= 960:
+                raise RuntimeError(f'RX recorded {rows} packets, capacity 960. Check for other transmissions.')
+            for offset in range(0,rows,4):
+                ask(f'TRACE {offset}')
     check(args.log, 'fixture' if args.fixture else 'stats' if args.telemetry else 'v4')
 
 if __name__ == '__main__':

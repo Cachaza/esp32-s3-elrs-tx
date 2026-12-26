@@ -3,6 +3,8 @@
 #include "wave.h"
 #include "handset.h"
 #include "esp_cpu.h"
+#include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -35,6 +37,35 @@ static uint32_t *banks[3];
 static uint32_t worst, misses, fills, completed;
 static inline uint32_t now(void) { return esp_cpu_get_cycle_count(); }
 
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+#include "hal/temperature_sensor_ll.h"
+extern int16_t phy_get_tsens_value(void);
+static uint16_t age_us[SLOTS];
+static uint32_t idle_time(unsigned core) {
+    TaskStatus_t status;
+    vTaskGetInfo(xTaskGetIdleTaskHandleForCore(core),&status,pdFALSE,eInvalid);
+    return status.ulRunTimeCounter;
+}
+static void profile(uint32_t begin, uint32_t idle0, uint32_t idle1, bool tx, bool fixture) {
+    uint32_t elapsed = esp_timer_get_time() - begin;
+    uint32_t a = idle_time(0)-idle0, b = idle_time(1)-idle1;
+    printf("PROFILE us=%lu idle0=%lu idle1=%lu heap=%u minheap=%u stack=%u",
+           (unsigned long)elapsed,(unsigned long)a,(unsigned long)b,
+           (unsigned)esp_get_free_heap_size(),(unsigned)esp_get_minimum_free_heap_size(),
+           (unsigned)uxTaskGetStackHighWaterMark(NULL));
+    if (tx) printf(" temp10=%d",10*phy_get_tsens_value()-temperature_sensor_ll_load_calib_param());
+    puts("");
+    if (fixture && tx) {
+        // 16 slots per line, one telemetry period. Zero marks an unused slot.
+        for (int i=0; i<SLOTS; i+=16) {
+            printf("AGE %d ",i+1);
+            for (int j=0; j<16; j++) printf("%04x",age_us[i+j]);
+            puts("");
+        }
+    }
+}
+#endif
+
 static void fill(unsigned k) {
     uint32_t begin = now();
     wave_bank(&wave, k, banks[k%3]);
@@ -54,6 +85,7 @@ static enum esp_sdr_tx_slot next_bank(void *arg, uint32_t k, uint32_t deadline) 
 
 // NoModem phy10_ul uses this faster settle for cached uplink retunes.
 enum { TX_SETTLE_US = 125 };
+static int rx_gain = 63;
 static int32_t min_lead;
 static unsigned setup_max, close_max;
 static int prepare_radio(void) {
@@ -62,7 +94,7 @@ static int prepare_radio(void) {
     int r = esp_sdr_init();
     if (r) return r;
     if (link_state.telemetry) {
-        r = esp_sdr_rx_set_gain(63); // same fixed gain as the S3 receiver fixture
+        r = esp_sdr_rx_set_gain(rx_gain);
         if (r) return r;
     }
     esp_sdr_fofs_khz = 400;
@@ -141,6 +173,14 @@ static int run(bool transmit, bool live, bool fixture, bool drop) {
         wave_packet(&wave, d);
 #if BENCH_RF
         if (transmit) {
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+            if (fixture) {
+                int64_t age = esp_timer_get_time()-in.at;
+                age += (int32_t)(target-now())/CPU;
+                if (age <= 0 || age > UINT16_MAX) return -ETIME;
+                age_us[slot-1] = age;
+            }
+#endif
             // End of the previous stream returned all three banks to the CPU.
             // Prepare before starting the RF front end to shorten carrier time.
             fill(0);
@@ -195,6 +235,22 @@ static void command(char *s) {
                have ? "fresh" : "stale");
         if (have) for (int i = 0; i < CHANNELS; ++i) printf(" %u", in.rc.ch[i]);
         puts("");
+    } else if (!strcmp(s,"BUILD")) {
+        char sha[65];
+        esp_app_get_elf_sha256(sha,sizeof sha);
+        printf("BUILD elf=%s",sha);
+#if BENCH_RF
+        printf(" rxgain=%d",rx_gain);
+#endif
+        puts("");
+#if BENCH_RF && CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    } else if (!strncmp(s,"RXGAIN ",7) && strlen(s)==9 &&
+               s[7]>='0' && s[7]<='9' && s[8]>='0' && s[8]<='9' &&
+               10*(s[7]-'0')+(s[8]-'0') <= 63) {
+        // Index only affects the receive path. TX remains at gain zero.
+        rx_gain = 10*(s[7]-'0')+(s[8]-'0');
+        puts("OK");
+#endif
     } else if (!strcmp(s,"INVERT 1") || !strcmp(s,"INVERT 0")) {
         handset_invert(s[7]=='1');
         puts("OK");
@@ -252,12 +308,20 @@ static void command(char *s) {
 #endif
         int64_t start = esp_timer_get_time();
         handset_return(radio);
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+        memset(age_us,0,sizeof age_us);
+        uint32_t idle0 = idle_time(0), idle1 = idle_time(1);
+        uint32_t begin = esp_timer_get_time();
+#endif
         int r = run(tx,live,fixture,drop);
         handset_return(false);
         if (fixture) fixture_stop();
 #if BENCH_RF
         if (tlm) telemetry_report();
         if (tx) printf("CYCLES setup_max=%u close_max=%u min_lead=%ld\n",setup_max,close_max,min_lead);
+#endif
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+        profile(begin,idle0,idle1,tx,fixture);
 #endif
         // A second queued command must not launch another cycle.
         while (getchar() != EOF) {}

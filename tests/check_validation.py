@@ -1,0 +1,63 @@
+"""Regression cases for evidence and cleanup. No serial ports opened."""
+from pathlib import Path
+import tempfile
+from contextlib import redirect_stdout
+from io import StringIO
+import sys
+import unittest
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+from analyze import analyze
+from bench4 import shutdown, validate
+from check_log import check
+
+logs = Path(__file__).resolve().parents[1]/'docs/evidence'
+
+
+class Validation(unittest.TestCase):
+    def test_bad_reply(self):
+        for command,reply in [('TXOFF','TXOK on'),('TXDEMO 0','TXOK off'),('TXHEAT?','TXS heat on=1')]:
+            with self.assertRaises(RuntimeError):
+                validate(command,reply)
+
+    def test_cleanup(self):
+        class Fake:
+            def reset_input_buffer(self):
+                pass
+        calls = []
+        def delayed(cmd):
+            calls.append(cmd)
+            return validate(cmd,'TXOK on')
+        with self.assertRaisesRegex(RuntimeError,'reset both'):
+            shutdown(Fake(),delayed,True)
+        self.assertEqual(calls,['TXOFF','TXDEMO 0','TXHEAT?'])
+
+    def test_fixture(self):
+        original=(logs/'fixture4.log').read_text()
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'changes.log'
+            for bad in [original.replace('988 1500 1000 1508','988 2012 1000 1508'),
+                        original.replace('1000 1508 1508','1000 1508 988'),
+                        original.replace('TXOFF TXOK off','TXOFF TXOK on'),
+                        original.replace('valid=5801','valid=4975').replace('valid=40 ','valid=1 ')]:
+                self.assertNotEqual(bad,original)
+                p.write_text(bad)
+                with self.assertRaises(ValueError), redirect_stdout(StringIO()):
+                    check(p,'fixture')
+
+    def test_trace(self):
+        good=logs/'validation/gains/000.log'
+        self.assertEqual(analyze(good)['rx'],838)
+        original=good.read_text()
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'truncated.log'
+            for bad in [original[:original.rfind('RX TRACE ')],
+                        original.replace('000004c0bf','000004c0be'),
+                        original.replace('TX AGE 1 ','TX AGE 2 ')]:
+                p.write_text(bad)
+                with self.assertRaises(ValueError):
+                    analyze(p)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -9,5 +9,6 @@ case "$1" in
   rf) idf.py -B build-rf -DBENCH_RF=ON build ;;
   bridge-dry) idf.py -B build-bridge-dry -DBENCH_RF=OFF -DBRIDGE=ON build ;;
   bridge-rf) idf.py -B build-bridge-rf -DBENCH_RF=ON -DBRIDGE=ON build ;;
-  *) echo "Use dry, rf, bridge-dry or bridge-rf" >&2; exit 2 ;;
+  profile) idf.py -B build-profile -DBENCH_RF=ON -DBRIDGE=ON -DBENCH_PROFILE=ON build ;;
+  *) echo "Use dry, rf, bridge-dry, bridge-rf or profile" >&2; exit 2 ;;
 esac

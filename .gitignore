@@ -1,6 +1,6 @@
 .local/
 .venv/
-upstream/
+/upstream/
 build*/
 sdkconfig
 sdkconfig.old

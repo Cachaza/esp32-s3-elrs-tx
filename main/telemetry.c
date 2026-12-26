@@ -53,7 +53,9 @@ static void decode(void *arg) {
             ++good;
             if ((f.data[0]&3)==0) {
                 ++stats;
-                handset_stats(f.data);
+                // LINKSTATS can also finish a sensor fragment. There is only
+                // one pending UART reply, so keep the completed sensor frame.
+                if (!len) handset_stats(f.data);
                 memcpy(last,f.data,8);
             }
             timing = start/(2*LORA_TIME_ONE) + START_US;
@@ -113,7 +115,8 @@ int telemetry_capture(uint32_t n, uint32_t target) {
             int im = esp_sdr_rx_q(a)-esp_sdr_rx_i(b)-esp_sdr_rx_q(c)+esp_sdr_rx_i(d);
             if (!(link_copy.uid[3]&1)) im = -im;
             iq[size++] = (iq16_t){re,im};
-            peak |= (unsigned)(abs(re)|abs(im));
+            if ((unsigned)abs(re) > peak) peak = abs(re);
+            if ((unsigned)abs(im) > peak) peak = abs(im);
         }
         skip = at-len;
     }

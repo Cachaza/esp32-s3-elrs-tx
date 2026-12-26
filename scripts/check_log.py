@@ -38,7 +38,10 @@ def check(path, mode):
     def delta(key):
         return int(after[key]) - int(before[key])
     require(0 < delta('valid') <= count, 'missing or inconsistent receiver count')
-    require(lines[-1].startswith('RX TXHEAT? ') and 'on=0' in lines[-1], 'RX reply shutdown unconfirmed')
+    shutdown = [line for line in lines if not line.startswith('RX TRACE ')]
+    expected_off = ['RX TXOFF TXOK off'] + (['RX TXDEMO 0 TXOK demo=0'] if mode=='fixture' else [])
+    require(shutdown[-1].startswith('RX TXHEAT? TXS heat ') and 'on=0' in shutdown[-1].split()
+            and shutdown[-1-len(expected_off):-1]==expected_off, 'RX reply shutdown unconfirmed')
     print(f'{delta("valid")}/{count} valid at RX, including acquisition interval')
     if not telemetry:
         return
@@ -52,9 +55,14 @@ def check(path, mode):
         require(int(tlm.get('crsf', 0)) > 0 and tlm.get('last') == 'c80a08005400000000004dee',
                 'missing exact demo battery frame')
         samples = [line.split() for line in lines if line.startswith('RX TXSERCH? TXS channels us ')]
-        require([s[5] for s in samples] == ['988', '2012', '988'] and
-                all(s[7] == '988' and s[9] == '1000' and 'armed=0' in s for s in samples),
-                'expected low/high/low CH1 and low CH3/CH5 at all three sample times')
+        rest = ([1244,988,1756,1000,1047,1174,1301,1428,1555,1682,1810] if records('TX BUILD ')
+                else [1500,988,1500,1000]+[1508]*7)
+        require([[int(x) for x in s[5:17]] for s in samples]==[[x]+rest for x in (988,2012,988)]
+                and all('armed=0' in s for s in samples), 'expected all twelve channels and disarmed')
+        require(int(tlm['stats']) <= int(tlm['valid']) and
+                0 < int(tlm['crsf']) <= int(tlm['valid']) and delta('tries') <= delta('valid'),
+                'inconsistent reply or CRSF counts')
+        print('Fixture structure verified. No performance threshold applied.')
 
 
 if __name__ == '__main__':

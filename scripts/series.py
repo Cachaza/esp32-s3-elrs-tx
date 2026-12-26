@@ -1,0 +1,41 @@
+"""Finite, separated 4.x trials. Abort on unconfirmed shutdown, timing fault or heat."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--tx', required=True)
+parser.add_argument('--rx', required=True)
+parser.add_argument('--shielded-no-actuators', action='store_true', required=True)
+parser.add_argument('--out', type=Path, required=True)
+parser.add_argument('--gains', type=int, nargs='+', required=True)
+parser.add_argument('--stop-c', required=True, type=int)
+args = parser.parse_args()
+args.out.mkdir(exist_ok=False, parents=True)
+for index, gain in enumerate(args.gains):
+    if index:
+        # Keep at least one complete hop sequence of silence between commands.
+        time.sleep(3.84)
+    log = args.out / f'{index:03d}.log'
+    process = subprocess.run([sys.executable,str(Path(__file__).with_name('bench4.py')),
+        '--tx',args.tx,'--rx',args.rx,'--shielded-no-actuators','--fixture','--trace',
+        '--stop-c',str(args.stop_c),'--rx-gain',str(gain),'--log',str(log)],
+        capture_output=True, text=True)
+    data = log.read_text()
+    def fields(key):
+        line, = [s for s in data.splitlines() if s.startswith(key+' ')]
+        return dict(re.findall(r'(\w+)=(-?\d+)',line))
+    error = process.stderr.strip().splitlines()[-1:] if process.returncode else []
+    print(index, gain, error, flush=True)
+    if error and not error[0].startswith('ValueError: '+str(log)+':'):
+        raise SystemExit('Run aborted. Check log and reset both boards before continuing.')
+    if fields('TX RESULT')['rc']!='0' or 'RX TXOFF TXOK off\nRX TXDEMO 0 TXOK demo=0\nRX TXHEAT?' not in data:
+        raise SystemExit('TX fault or shutdown unconfirmed. Reset both boards.')
+    heat = re.findall(r'RX TXHEAT\? TXS heat temp=(-?\d+) raw=-?\d+ on=0 ',data)
+    if len(heat)!=2 or max(int(heat[-1])*10,int(fields('TX PROFILE')['temp10'])) >= args.stop_c*10:
+        raise SystemExit('Thermal stop or missing temperature. Check setup before continuing.')
+    print('uplinks',fields('RX TRACE STOP')['records'],'telemetry',fields('TX TLM')['valid'],
+          'RX C',heat[-1], 'TX 0.1C',fields('TX PROFILE')['temp10'],flush=True)

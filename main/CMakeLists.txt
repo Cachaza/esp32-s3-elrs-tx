@@ -5,7 +5,7 @@ if("$ENV{ELRS_RF_BUILD}" STREQUAL "1")
     set(rx_src "${c5}/elrs4_ota.c" "${c5}/flrc_codec.c" "telemetry.c" "${c3}/lora_track.c")
 endif()
 idf_component_register(SRCS "app.c" "handset.c" "link.c" "wave.c" ${rx_src}
-    PRIV_REQUIRES esp_driver_gpio esp_driver_uart esp_timer esp_hw_support ${radio})
+    PRIV_REQUIRES esp_driver_gpio esp_driver_uart esp_timer esp_hw_support esp_app_format ${radio})
 if(radio)
     target_include_directories(${COMPONENT_LIB} PRIVATE "${c3}" "${c5}")
 endif()
