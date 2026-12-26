@@ -21,10 +21,12 @@ def validate(cmd, reply):
         valid = re.fullmatch(r'TXS elf=[0-9a-f]{64}', reply)
     elif cmd == 'TRACE INFO':
         valid = re.fullmatch(r'TXS first=\d+ applied=\d+ sync=\d+ recal=\d+ end=\d+',reply)
-    elif cmd in ('TRACE PREP','TRACE PRIME'):
+    elif cmd == 'TRACE ORDER':
+        valid = re.fullmatch(r'TXS priority=[01] reordered=\d+',reply)
+    elif cmd in ('TRACE PREP','TRACE PRIME','TRACE PRIORITY'):
         m = re.fullmatch(r'TXS at=(\d+) age=(-1|\d+) did=([01]) took=(\d+) count=(\d+) primed=(\d+) stale=([01])',reply)
         valid = (m and int(m[3]) == (m[7]=="1" or int(m[2]) >= 294_000_000)
-                 and int(m[6]) <= (60 if cmd=='TRACE PRIME' else 0))
+                 and int(m[6]) <= (0 if cmd=='TRACE PREP' else 60))
     elif cmd == 'TRACE REPLIES':
         m = re.fullmatch(r'TXS cal=\d+ n=(\d+) codes=((?:[FQ][0-9abc]){0,60})',reply)
         valid = m and len(m[2]) == 2*int(m[1])
@@ -90,6 +92,11 @@ def dump_trace(rx, ask, args):
     ask('TRACE STATE')
     if args.startup: ask('TRACE INFO')
     if args.maintenance: ask('TRACE REPLIES')
+    if getattr(args,'probe_order',None):
+        order=ask('TRACE ORDER')
+        expected=int(args.probe_order=='priority')
+        if f'priority={expected}' not in order.split():
+            raise RuntimeError(f'Unexpected candidate order: {order}')
 
 
 def main():
@@ -107,6 +114,7 @@ def main():
                         help='check the RX calibration deadline before a trace fixture')
     parser.add_argument('--phase-limit',type=int,choices=(8,80),
                         help='unlocked timing miss limit for a prepared comparison')
+    parser.add_argument('--probe-order',choices=('normal','priority'))
     parser.add_argument('--prime',action='store_true',help='also cache missing RX reply tuning codes')
     parser.add_argument('--rx-gain',type=int,choices=range(64),metavar='0..63',
                         help='TX telemetry receive index, requires profile build')
@@ -114,6 +122,8 @@ def main():
     args = parser.parse_args()
     if args.phase_limit and not args.maintenance:
         parser.error('--phase-limit requires --maintenance')
+    if args.probe_order and not args.prime:
+        parser.error('--probe-order requires --prime')
     if args.prime and not args.maintenance:
         parser.error('--prime requires --maintenance')
     if args.maintenance:
@@ -162,7 +172,10 @@ def main():
                 ask('TRACE INFO')
             if args.maintenance:
                 prepared = time.monotonic()
-                ask('TRACE PRIME' if args.prime else 'TRACE PREP')
+                if args.probe_order=='priority':
+                    ask('TRACE PRIORITY')
+                else:
+                    ask('TRACE PRIME' if args.prime else 'TRACE PREP')
         try:
             # Select even the default explicitly. An interrupted previous
             # process may have left its volatile limit on the powered RX.

@@ -3,6 +3,7 @@ from argparse import ArgumentParser
 from collections import Counter
 from pathlib import Path
 from statistics import median
+import hashlib
 import re
 from analyze import analyze, require, searchable_hops, band_slots
 from maintenance_report import diagnostics
@@ -35,14 +36,20 @@ def compare(directory, manifest, experiment='band'):
     results=[]
     for i,path in enumerate(paths):
         text=path.read_text()
-        r=analyze(path,manifest)
+        # Only this archived control has four provably mislabelled leading
+        # records. Keep strict rejection for all other captures.
+        anomaly=experiment=='revised' and path.name=='004.log' and (
+            hashlib.sha256(path.read_bytes()).hexdigest()=='c92a8644119978551a43469ba236f4ecddf05dcfa44c8012b1088e7983ccae85')
+        r=analyze(path,manifest,quarantine=anomaly)
+        if anomaly:
+            require(r['unmapped']==4,'unexpected quarantined count')
         arm=i%4 in (1,2)
-        extra={'band':2,'phase':0,'combined':3,'revised':3,'reset':0}[experiment] if arm else 0
+        extra={'band':2,'phase':0,'combined':3,'revised':3,'reset':0,'priority':0}[experiment] if arm else 0
         require(path.name==f'{i:03d}.log' and r['extra']==extra
                 and r['recal_us'] is not None, f'unexpected schedule or order {path}')
         phase=[l for l in text.splitlines() if l.startswith('RX TXACQ ')]
-        if experiment in ('phase','combined','revised','reset'):
-            long_limit=experiment=='combined' or (experiment in ('phase','reset') and arm)
+        if experiment!='band':
+            long_limit=experiment in ('combined','priority') or (experiment in ('phase','reset') and arm)
             request='RX TXACQ '+('80' if long_limit else '8')+' 1 TXOK acq'
             require(phase==[request,'RX TXACQ 8 1 TXOK acq'] and
                     text.index(request)<text.index('RX TRACE START ') and
@@ -58,6 +65,12 @@ def compare(directory, manifest, experiment='band'):
                 r[field]=after[field]-before[field]
                 require(r[field]>=0,f'counter reset {path}')
         d=diagnostics(text,r)
+        require(d['priority']==(experiment=='priority' and arm),'unexpected probe mode')
+        if experiment=='priority':
+            order,=re.findall(r'^RX TRACE ORDER (TXS .+)$',text,re.M)
+            require(re.fullmatch(rf'TXS priority={int(arm)} reordered=\d+',order),'probe order')
+            r['reordered']=int(order.split('reordered=')[1])
+            require(arm or not r['reordered'],'reordered control')
         if experiment=='reset':
             timing_ok=d['age']==-1 and d['primed']>0
         else:
@@ -80,6 +93,7 @@ def compare(directory, manifest, experiment='band'):
             if values:
                 print(key,'observed min/median/max',*(round(v,2) for v in (min(values),median(values),max(values))))
         keys=['rx','rc_after','rc_slots','reply','tries','windows','before_plan','errors','battery','cal']
+        if 'reordered' in group[0]: keys.append('reordered')
         if 'sfd' in group[0]:
             keys.extend(('sfd','resets','synclocks','inphase','payload'))
         print(' '.join(f'{k}={sum(r[k] for r in group)}' for k in keys))
@@ -96,7 +110,7 @@ if __name__=='__main__':
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('directory',type=Path)
     parser.add_argument('--manifest',type=Path,required=True)
-    parser.add_argument('--experiment',choices=('band','phase','combined','revised','reset'),default='band')
+    parser.add_argument('--experiment',choices=('band','phase','combined','revised','reset','priority'),default='band')
     args=parser.parse_args()
     geometry()
     compare(args.directory,args.manifest,args.experiment)

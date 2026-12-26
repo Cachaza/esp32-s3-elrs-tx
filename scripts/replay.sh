@@ -38,3 +38,10 @@ for series in control runs simd; do
 done
 python3 scripts/maintenance_report.py --cold --manifest "$logs/maintenance/cold.sha256" "$logs/maintenance/cold"
 python3 scripts/maintenance_report.py --manifest "$logs/maintenance/simd.sha256" "$logs/maintenance/tx-reset"
+cc -std=gnu11 -O2 -Wall -Wextra -Werror -Imain tests/probe_order.c main/link.c -o .local/probe_order
+.local/probe_order
+python3 tests/check_acquisition.py
+for series in band phase combined revised reset priority; do
+    python3 scripts/acquisition_report.py --manifest "$logs/acquisition/$series.sha256" \
+        --experiment "$series" "$logs/acquisition/$series"
+done

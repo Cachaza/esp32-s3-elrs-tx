@@ -67,6 +67,20 @@ class Acquisition(unittest.TestCase):
             self.assertEqual(tuple(sum(r[k] for r in group)
                 for k in ('reply','tries','windows','before_plan')),counts)
 
+    def test_no_lock_and_wrong_index(self):
+        with self.assertRaisesRegex(ValueError,'wrong acquisition hop'):
+            analyze(base/'revised/004.log',base/'revised.sha256')
+        runs=self.trials('revised')
+        self.assertEqual(runs[4]['unmapped'],4)
+        lost=runs[10]
+        self.assertEqual((lost['rx'],lost['reply'],lost['resets'],lost['applied_ms']),(0,0,4,None))
+        self.assertNotEqual(lost['check'],'pass')
+
+    def test_receiver_resets(self):
+        runs=self.trials('reset')
+        self.assertTrue(all(r['age']==-1 and r['primed']>0 for r in runs))
+        self.assertEqual([i for i,r in enumerate(runs) if r['applied_ms']>1300],[10])
+
     def test_bad_limit(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory=Path(tmp)

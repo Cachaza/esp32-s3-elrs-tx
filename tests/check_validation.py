@@ -43,7 +43,7 @@ class Validation(unittest.TestCase):
                     check(p,'fixture')
 
     def test_archive(self):
-        for base in (logs/'validation',logs/'startup',logs/'maintenance'):
+        for base in (logs/'validation',logs/'startup',logs/'maintenance',logs/'acquisition'):
             self.check_archive(base)
 
     def test_maintenance(self):
