@@ -20,6 +20,8 @@ experiment.add_argument('--compare-prime',action='store_true',
 parser.add_argument('--prime',action='store_true')
 experiment.add_argument('--compare-phase',action='store_true',
                         help='compare 8 and 80 misses before dropping initial timing')
+experiment.add_argument('--compare-combined',action='store_true',
+                        help='compare normal and revised band TX schedules with phase limit 80 for both')
 experiment.add_argument('--compare-band',action='store_true',
                         help='alternate normal and search-band TX schedules with RX preparation')
 experiment.add_argument('--compare-startup', action='store_true',
@@ -27,8 +29,9 @@ experiment.add_argument('--compare-startup', action='store_true',
 args = parser.parse_args()
 if args.prime and not args.maintenance:
     parser.error('--prime requires --maintenance')
-prepared = args.maintenance or args.compare_prime or args.compare_band or args.compare_phase
-if (args.compare_startup or args.compare_prime or args.compare_band or args.compare_phase) and (len(args.gains)%4 or len(set(args.gains))!=1):
+band = args.compare_band or args.compare_combined
+prepared = args.maintenance or args.compare_prime or band or args.compare_phase
+if (args.compare_startup or args.compare_prime or band or args.compare_phase) and (len(args.gains)%4 or len(set(args.gains))!=1):
     parser.error('comparison needs a multiple of four identical gains for balanced order')
 args.out.mkdir(exist_ok=False, parents=True)
 for index, gain in enumerate(args.gains):
@@ -37,9 +40,11 @@ for index, gain in enumerate(args.gains):
         time.sleep(3.84)
     log = args.out / f'{index:03d}.log'
     startup = ('normal','early','early','normal')[index%4] if args.compare_startup else None
-    if args.compare_band:
-        startup = 'band' if index%4 in (1,2) else 'normal'
-    prime = args.compare_band or args.compare_phase or args.prime or (args.compare_prime and index%4 in (1,2))
+    alternate = index%4 in (1,2)
+    if band:
+        startup = 'band' if alternate else 'normal'
+    limit = 80 if args.compare_combined or alternate else 8
+    prime = band or args.compare_phase or args.prime or (args.compare_prime and alternate)
     if args.compare_prime:
         subprocess.run([sys.executable,'-m','esptool','--chip','esp32s3','-p',args.rx,'run'],
                        stdout=subprocess.DEVNULL,check=True)
@@ -51,7 +56,7 @@ for index, gain in enumerate(args.gains):
         + (['--startup',startup] if startup else [])
         + (['--maintenance'] if prepared else [])
         + (['--prime'] if prime else [])
-        + (['--phase-limit','80' if index%4 in (1,2) else '8'] if args.compare_phase else []),
+        + (['--phase-limit',str(limit)] if args.compare_phase or args.compare_combined else []),
         stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True)
     try:
         _, stderr = process.communicate()
@@ -70,7 +75,7 @@ for index, gain in enumerate(args.gains):
         raise SystemExit('Run aborted. Check log and reset both boards before continuing.')
     if args.compare_prime and fields('RX TRACE '+('PRIME' if prime else 'PREP'))['age']!='-1':
         raise SystemExit('RX timer was already running after reset')
-    if (startup or prepared) and fields('TX STARTUP')['extra'] != str({None:0,'normal':0,'early':1,'band':2}[startup]):
+    if (startup or prepared) and fields('TX STARTUP')['extra'] != str({None:0,'normal':0,'early':1,'band':3}[startup]):
         raise SystemExit('TX startup schedule did not match request')
     if fields('TX RESULT')['rc']!='0' or 'RX TXOFF TXOK off\nRX TXDEMO 0 TXOK demo=0\nRX TXHEAT?' not in data:
         raise SystemExit('TX fault or shutdown unconfirmed. Reset both boards.')

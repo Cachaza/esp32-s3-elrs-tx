@@ -1,0 +1,25 @@
+v3 hop tables: 20000 UIDs identical
+v3 channel sweep: 524288 encodings byte-exact
+v3 handset frames: 20000 parsed or rejected as expected
+v3 TX schedule: 557056 packets byte-exact (1792 sync), 0 listening slots, 256 UIDs
+v3 RX sessions: 256 cold starts, 280348 packets decoded, 30948 dropped, 256 foreign syncs ignored
+v4 downlink: 32832 accepted and 4227008 rejected as upstream, 16384 handset stats frames equal
+v4 hop tables: 20000 UIDs identical
+v4 channel sweep: 1048576 encodings byte-exact
+v4 handset frames: 20000 parsed or rejected as expected
+v4 extended CRSF: 256 status bytes accepted and 256 corrupted frames rejected
+v4 TX schedule: 1079296 packets byte-exact (3584 sync), 34816 listening slots, 256 UIDs
+Early sync experiment
+v4 TX schedule: 522240 packets byte-exact (4352 sync), 34816 listening slots, 256 UIDs
+Search-band sync experiment
+v4 TX schedule: 522240 packets byte-exact (12544 sync), 34816 listening slots, 256 UIDs
+v4 RX sessions: 256 cold starts, 271366 packets decoded, 30202 dropped, 256 foreign syncs ignored
+v4 ack loop: 6390 CRSF messages intact over 61440 replies, 147380 packets dropped
+v4 nominal SX1280 scan: 10 rates, 13435 ms cycle, 1408 ms at 250 Hz, 3968/13435 starting phases see sync, disconnect after >3000 ms, tentative timeout >2500 ms
+Early sync experiment
+v4 RX sessions: 256 joins at slot 1 with additional syncs, 262258 packets decoded, 29582 dropped, 256 foreign syncs ignored
+Search-band sync experiment
+v4 RX sessions: 256 joins at slot 1 with additional syncs, 262769 packets decoded, 29071 dropped, 256 foreign syncs ignored
+v4 RX pre-tuned to each extra sync: 2560 accepted, no scan simulated
+main/link.c matches ExpressLRS 3 and 4 in every compared case
+self-check: all 23 broken copies of link.c were caught

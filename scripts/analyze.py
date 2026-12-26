@@ -73,9 +73,9 @@ def first_update(packets, info, sync_slots):
     return sync_slot, (slot-1)*4+(SFD_US+elapsed)/1000
 
 
-def band_slots():
-    # Rebuild the public test sequence independently of the transmitter.
-    seed=0x12345679 ^ 4
+def searchable_hops(uid):
+    # Rebuild 4.x hops independently of the transmitter.
+    seed=uid ^ 4
     for block in range(3):
         hops=list(range(80))
         hops[0],hops[40]=40,0
@@ -84,8 +84,14 @@ def band_slots():
             j=1+(seed>>16)%79
             hops[i],hops[j]=hops[j],hops[i]
         for index,ch in enumerate(hops):
-            if index and abs(1000*(ch-40)+400)<7450:
-                yield 320*block+4*index+2
+            if abs(1000*(ch-40)+400)<7450:
+                yield 80*block+index
+
+
+def band_slots(uid=0x12345679):
+    for hop in searchable_hops(uid):
+        if hop%80:
+            yield 4*hop+2
 
 
 def analyze(path, manifest=None, quarantine=False):
@@ -128,17 +134,18 @@ def analyze(path, manifest=None, quarantine=False):
     require(len(packets)==one('RX TRACE STOP')['records']==delta['valid'],'trace count')
     require(len(ages)==960 and all(bool(v)==bool((i+1)%16) for i,v in enumerate(ages)), 'age slots')
     startup = one('TX STARTUP')['extra'] if rows('TX STARTUP') else 0
-    require(startup in (0,1,2), 'startup flag')
+    require(startup in (0,1,2,3), 'startup flag')
     sync_slots = {1,321,641}
-    if startup==2:
-        sync_slots.update(band_slots())
+    if startup in (2,3):
+        # Mode 2 is the archived first trial. Mode 3 leaves RC before replies.
+        sync_slots.update(n for n in band_slots() if startup==2 or n%16!=14)
     elif startup==1:
         sync_slots.update(range(5,320,32))
     info = rows('RX TRACE INFO')
     applied_ms = effective = recal_us = None
     if info or startup or 'HOST startup' in text:
         require(len(info)==2 and len(rows('TX STARTUP'))==1, 'incomplete startup trace')
-        mode = ('normal','early','band')[startup]
+        mode = ('normal','early','band','band')[startup]
         require([l for l in text.splitlines() if l.startswith('HOST startup ')]==
                 ['HOST startup '+mode], 'startup schedule mismatch')
         info = {k:int(v) for k,v in info[-1].items()}
@@ -229,7 +236,9 @@ def analyze(path, manifest=None, quarantine=False):
         verdict = 'pass'
     except ValueError as exc:
         verdict = str(exc).split(': ',1)[-1]
-    return dict(gain=gain,extra=startup,applied_ms=applied_ms,recal_us=recal_us,
+    windows = sum(n>active for n in range(16,961,16)) if active else 0
+    before_plan = sum(n%16==14 and n>=active for n in (got & sync_slots) | ({effective} if effective else set())) if active else 0
+    return dict(windows=windows,before_plan=before_plan,gain=gain,extra=startup,applied_ms=applied_ms,recal_us=recal_us,
                 matched_sync_ms=(effective-1)*4 if effective else None,
                 recal_slots=recal_slots, recal_span=recal_span, update_spacing=update_spacing,
                 unmapped=unmapped,peak=t['peak'],sync_ms=(sync-1)*4 if sync else None,first=(slots[0]-1)*4 if slots else None,rx=len(slots),

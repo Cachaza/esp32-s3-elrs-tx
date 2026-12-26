@@ -3,12 +3,30 @@ from argparse import ArgumentParser
 from collections import Counter
 from pathlib import Path
 from statistics import median
-from analyze import analyze, require
+import re
+from analyze import analyze, require, searchable_hops, band_slots
 from maintenance_report import diagnostics
 
 # 1.28 s until slot 321 plus 20 ms for a channel update. The earlier
 # successful first updates clustered around 1,288 ms (docs/startup.md).
 TARGET_MS = 1300
+
+
+def gap_slots(uid):
+    hops=list(searchable_hops(uid))
+    # Distance between hop starts, not a count of attempted captures.
+    return 4*max(b-a for a,b in zip(hops,hops[1:]+[240]))
+
+
+def geometry():
+    # Exhaust the final UID byte for the same public prefix. This is
+    # a schedule sensitivity check, not a probability model for the RX.
+    uids=range(0x12345600,0x12345700)
+    gaps=[gap_slots(uid) for uid in uids]
+    extras=[sum(n%16!=14 for n in band_slots(uid)) for uid in uids]
+    print('max searchable hop spacing in slots for 12345679',gap_slots(0x12345679))
+    print('256 suffixes, min/median/max spacing',min(gaps),median(gaps),max(gaps),
+          'above 80',sum(v>80 for v in gaps),'extra syncs',min(extras),median(extras),max(extras))
 
 
 def compare(directory, manifest, experiment='band'):
@@ -19,16 +37,25 @@ def compare(directory, manifest, experiment='band'):
         text=path.read_text()
         r=analyze(path,manifest)
         arm=i%4 in (1,2)
-        require(path.name==f'{i:03d}.log' and r['extra']==(2 if arm and experiment=='band' else 0)
+        extra={'band':2,'phase':0,'combined':3,'revised':3}[experiment] if arm else 0
+        require(path.name==f'{i:03d}.log' and r['extra']==extra
                 and r['recal_us'] is not None, f'unexpected schedule or order {path}')
         phase=[l for l in text.splitlines() if l.startswith('RX TXACQ ')]
-        if experiment=='phase':
-            request='RX TXACQ '+('80' if arm else '8')+' 1 TXOK acq'
+        if experiment in ('phase','combined'):
+            request='RX TXACQ '+('80' if arm or experiment=='combined' else '8')+' 1 TXOK acq'
             require(phase==[request,'RX TXACQ 8 1 TXOK acq'] and
                     text.index(request)<text.index('RX TRACE START ') and
                     text.rstrip().endswith(phase[-1]),f'phase selection or restoration {path}')
         else:
             require(not phase,f'unexpected phase selection {path}')
+        if phase:
+            before,after=[dict((k,int(v)) for k,v in re.findall(r'(\w+)=(\d+)',l))
+                          for l in text.splitlines() if l.startswith('RX TXACQ? TXS acq ')]
+            require(before['phase']==before['locked']==before['stage']==0 and
+                    after['valid']-before['valid']==r['rx']+r['unmapped'],f'tracker state {path}')
+            for field in ('sfd','resets','synclocks','inphase','payload'):
+                r[field]=after[field]-before[field]
+                require(r[field]>=0,f'counter reset {path}')
         d=diagnostics(text,r)
         require(d['prime'] and r['gain']==32 and (not results or d['at']>results[-1]['at']),
                 f'wrong preparation, gain or RX reset {path}')
@@ -47,8 +74,10 @@ def compare(directory, manifest, experiment='band'):
             values=[v for r in group for v in (r[key] if isinstance(r[key],list) else [r[key]]) if v is not None]
             if values:
                 print(key,'observed min/median/max',*(round(v,2) for v in (min(values),median(values),max(values))))
-        print(' '.join(f'{k}={sum(r[k] for r in group)}'
-                       for k in ('rx','rc_after','rc_slots','reply','tries','errors','battery','cal')))
+        keys=['rx','rc_after','rc_slots','reply','tries','windows','before_plan','errors','battery','cal']
+        if 'sfd' in group[0]:
+            keys.extend(('sfd','resets','synclocks','inphase','payload'))
+        print(' '.join(f'{k}={sum(r[k] for r in group)}' for k in keys))
     diffs=[]
     for i in range(0,len(results),2):
         a,b=sorted(results[i:i+2],key=lambda r:r['arm'])
@@ -62,6 +91,7 @@ if __name__=='__main__':
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('directory',type=Path)
     parser.add_argument('--manifest',type=Path,required=True)
-    parser.add_argument('--experiment',choices=('band','phase'),default='band')
+    parser.add_argument('--experiment',choices=('band','phase','combined','revised'),default='band')
     args=parser.parse_args()
+    geometry()
     compare(args.directory,args.manifest,args.experiment)
