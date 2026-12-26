@@ -44,7 +44,7 @@ bool crsf_push(parser_t *p, uint8_t byte, rc_t *out) {
 
 void link_init(link_t *l, const uint8_t uid[4], unsigned version) {
     l->version = version;
-    l->telemetry = l->ack = false;
+    l->early_sync = l->telemetry = l->ack = false;
     unsigned sync = version == 4 ? 40 : 41;
     memcpy(l->uid, uid, 4);
     uint32_t seed = ((uint32_t)uid[0] << 24 | uid[1] << 16 | uid[2] << 8 | uid[3]) ^ version;
@@ -93,8 +93,12 @@ bool valid_downlink(const link_t *l, uint8_t nonce, const uint8_t data[8]) {
 
 void packet(const link_t *l, uint32_t slot, const rc_t *rc, uint8_t d[8]) {
     const uint8_t nonce = slot, index = slot / 4 % HOPS;
-    // One acquisition opportunity on every visit to the sync channel (1.28 s).
-    if (index % 80 == 0 && slot % 4 == 1) {
+    // Optional S3 fixture experiment. One extra sync every two telemetry
+    // periods during the first 80 hops. Offset 5 is slot 1 of a hop,
+    // away from the reply at offset 0 and the normal sync at slot 1.
+    bool extra = l->early_sync && l->version == 4 && l->telemetry &&
+                 slot < 80 * 4 && slot % 32 == 5;
+    if (extra || (index % 80 == 0 && slot % 4 == 1)) {
         d[0] = 2;
         d[1] = index;
         d[2] = nonce;

@@ -85,16 +85,17 @@ static bool hear_sync(uint8_t *d) {
 }
 
 // Cold acquisition from one sync packet, then a full session with random packet loss.
-static void sessions(unsigned uids) {
+static void sessions(unsigned uids, bool early=false) {
     unsigned long received = 0, lost = 0, foreign = 0;
     for (unsigned u = 0; u < uids; ++u) {
         link_t l, other;
         power_on(&l, u);
-        l.telemetry = ELRS == 4 && (u & 1);
+        l.early_sync = early;
+        l.telemetry = early || (ELRS == 4 && (u & 1));
         rc_t rc;
         any_rc(&rc);
         // Join at any of the 12 sync visits within the 256-hop nonce period.
-        unsigned start = 1 + 320 * (rnd() % 12);
+        unsigned start = early ? 1 : 1 + 320 * (rnd() % 12);
         WORD_ALIGNED_ATTR uint8_t d[sizeof(OTA_Packet_s)];
         // A sync for a different bound UID must not connect.
         uint8_t uid[4];
@@ -256,6 +257,8 @@ static void acknowledgements(unsigned uids) {
             CHECK(OtaValidatePacketCrc(p), "uplink CRC");
             if (p->std.type == PACKET_TYPE_RCDATA) ProcessRfPacket_RC(p);
         }
+        // The sender borrows message storage. End any partial transfer before it expires.
+        DataDlSender.ResetState();
         CHECK(got > 5, "uid %s: only %u messages at %u%% loss", uid_text(), got, loss);
     }
     printf("v4 ack loop: %lu CRSF messages intact over %lu replies, %lu packets dropped\n",
@@ -306,5 +309,7 @@ int main() {
     DataUlReceiver.setMaxPackageIndex(ELRS_MSP_MAX_PACKAGES);
     acknowledgements(256);
     scan_model();
+    puts("Early sync experiment");
+    sessions(256,true);
 #endif
 }

@@ -128,6 +128,7 @@ v4-TX|s/> 992) << 7/>= 992) << 7/
 v4-TX|s/(nonce >> 3) \& 1/(nonce >> 4) \& 1/
 v4-RX|s/(nonce >> 3) \& 1/(nonce >> 4) \& 1/
 v4-TX|s/slot % 4 == 1/slot % 4 == 2/
+v4-TX|s/slot % 32 == 5/slot % 32 == 9/
 v4-RX|s/l->uid + 2, 2/l->uid + 1, 2/
 v4-RX|s/d\[6\] |= 64/d[6] |= 0/
 v4-TX|s/d\[0\] < 2 \&\&/d[0] < 3 \&\&/

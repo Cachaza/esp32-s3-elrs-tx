@@ -106,3 +106,42 @@ insert("clean_cmd.h", '    if (!strcmp(l,"TRACE BUILD"))', """
         return;
     }
 """)
+
+# Record the first application update, including a sync that supplied the
+# initial lock but did not yet count as a tracked packet. All fields are
+# written by the decoder under dual.mux and read only after TRACE STOP.
+insert("turnaround.h", "static uint8_t plan[NSYM]; static unsigned plan_n;", """
+static unsigned trace_recal_start, trace_recal_end;
+""")
+insert("turnaround.h", "            rx_recalibrate(2440);", """
+            trace_recal_start=now_us;
+""")
+insert("turnaround.h", "            combo_last_recal=esp_timer_get_time();", """
+            trace_recal_end=esp_timer_get_time();
+""")
+insert("clean_cmd.h", "static bool tracing;", """
+static unsigned trace_first_record, trace_first_done, trace_sync_time;
+""")
+insert("clean_cmd.h", "        if (start) trace_used = 0;", """
+        if (start) {
+            trace_first_record = trace_first_done = trace_sync_time = 0;
+            trace_recal_start = trace_recal_end = 0;
+        }
+""")
+insert("clean_cmd.h", '    if (!strcmp(l,"TRACE STATE"))', """
+    if (!strcmp(l,"TRACE INFO") && !tracing) {
+        ELRS_REPLY("TXS first=%u applied=%u sync=%u recal=%u end=%u\\n",
+            trace_first_record,trace_first_done,trace_sync_time,trace_recal_start,trace_recal_end);
+        return;
+    }
+""")
+insert("elrs_cmd.h", "                        if (combo.active && combo.rx.matched && model_ok(combo.rx.model) && out_values(", """
+                        unsigned before_update=ser_packets;
+""")
+insert("elrs_cmd.h", "                    }\n                    if (dual.last_t) {", """
+                        if (tracing && !trace_first_record && ser_packets!=before_update) {
+                            trace_first_record=trace_used;
+                            trace_first_done=esp_timer_get_time();
+                            trace_sync_time=combo.rx.sync_time;
+                        }
+""")
