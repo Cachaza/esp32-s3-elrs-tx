@@ -9,6 +9,7 @@ from check_log import check
 EXPECTED = {'TXOFF':'TXOK off','TXON':'TXOK on','TXDEMO 1':'TXOK demo=1',
             'TXDEMO 0':'TXOK demo=0','TXLONG 1':'TXOK long=1','TXRATE 27':'TXOK rate',
             'TXOUT?':'TXERR outputs disabled','TXSER?':'TXERR outputs disabled',
+            'TXACQ 8 1':'TXOK acq','TXACQ 80 1':'TXOK acq',
             'TRACE START':'TXS records=0'}
 
 
@@ -96,11 +97,15 @@ def main():
     parser.add_argument('--fixture',action='store_true')
     parser.add_argument('--maintenance',action='store_true',
                         help='check the RX calibration deadline before a trace fixture')
+    parser.add_argument('--phase-limit',type=int,choices=(8,80),
+                        help='unlocked timing miss limit for a prepared comparison')
     parser.add_argument('--prime',action='store_true',help='also cache missing RX reply tuning codes')
     parser.add_argument('--rx-gain',type=int,choices=range(64),metavar='0..63',
                         help='TX telemetry receive index, requires profile build')
     parser.add_argument('--startup', choices=('normal','early','band'), help='record first update, requires current profile and trace builds')
     args = parser.parse_args()
+    if args.phase_limit and not args.maintenance:
+        parser.error('--phase-limit requires --maintenance')
     if args.prime and not args.maintenance:
         parser.error('--prime requires --maintenance')
     if args.maintenance:
@@ -151,6 +156,9 @@ def main():
                 prepared = time.monotonic()
                 ask('TRACE PRIME' if args.prime else 'TRACE PREP')
         try:
+            if args.phase_limit:
+                ask(f'TXACQ {args.phase_limit} 1')
+                ask('TXACQ?')
             if args.trace:
                 ask('TRACE START')
                 ask('TRACE STATE')
@@ -190,6 +198,8 @@ def main():
                 finish(rx,ask,args.fixture,(lambda: dump_trace(rx,ask,args)) if args.trace else None)
             finally:
                 signal.signal(signal.SIGINT,previous)
+                if args.phase_limit:
+                    ask('TXACQ 8 1')
     check(args.log, 'fixture' if args.fixture else 'stats' if args.telemetry else 'v4')
 
 if __name__ == '__main__':

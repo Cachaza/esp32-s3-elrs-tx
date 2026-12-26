@@ -39,6 +39,8 @@ def check(path, mode):
         return int(after[key]) - int(before[key])
     require(0 < delta('valid') <= count, 'missing or inconsistent receiver count')
     shutdown = [line for line in lines if not line.startswith('RX TRACE ')]
+    if shutdown[-1]=='RX TXACQ 8 1 TXOK acq':
+        shutdown.pop()  # Volatile phase limit restored after the trace dump.
     expected_off = ['RX TXOFF TXOK off'] + (['RX TXDEMO 0 TXOK demo=0'] if mode=='fixture' else [])
     require(shutdown[-1].startswith('RX TXHEAT? TXS heat ') and 'on=0' in shutdown[-1].split()
             and shutdown[-1-len(expected_off):-1]==expected_off, 'RX reply shutdown unconfirmed')
