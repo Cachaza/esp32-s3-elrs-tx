@@ -7,7 +7,8 @@ source upstream/esp-idf/export.sh >/dev/null
 case "${1:-}" in
     "") variant=rx4 ;;
     --trace) variant=rx4-trace ;;
-    *) echo "Use build_rx4.sh [--trace]" >&2; exit 2 ;;
+    --seek) variant=rx4-seek ;;
+    *) echo "Use build_rx4.sh [--trace|--seek]" >&2; exit 2 ;;
 esac
 mkdir -p ".local/$variant"
 cp -R upstream/esp32-s3-elrs-receiver/firmware/. ".local/$variant/"
@@ -18,6 +19,8 @@ sed -i.bak -e 's/out_load(); ser_start(); bind_run=bind_wanted();/(void)out_load
   -e 's/model_load(); if (bind_run) rate_force=21;/(void)model_load; rate_force=27;/' main/targets/esp32/command.h
 if [[ $variant == rx4-trace ]]; then
     python3 ../../scripts/rx_trace.py
+elif [[ $variant == rx4-seek ]]; then
+    python3 ../../scripts/rx_trace.py --seek
 else
     python3 ../../scripts/rx_trace.py --guard-only
 fi

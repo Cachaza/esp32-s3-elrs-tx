@@ -274,3 +274,7 @@ insert("clean_cmd.h", '    if (!strcmp(l,"TRACE REPLIES")', r"""
         return;
     }
 """)
+
+if sys.argv[1:] == ["--seek"]:
+    import rx_acquire
+    rx_acquire.apply(insert, replace)
