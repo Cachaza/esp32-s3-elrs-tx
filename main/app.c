@@ -40,13 +40,19 @@ static inline uint32_t now(void) { return esp_cpu_get_cycle_count(); }
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
 #include "hal/temperature_sensor_ll.h"
 extern int16_t phy_get_tsens_value(void);
-static uint16_t age_us[SLOTS];
+#if BENCH_ENDURANCE
+// 256 nonce slots and 960 frequency slots first repeat together after 3840.
+enum { MAX_SLOTS = SLOTS*4 };
+#else
+enum { MAX_SLOTS = SLOTS };
+#endif
+static uint16_t age_us[MAX_SLOTS];
 static uint32_t idle_time(unsigned core) {
     TaskStatus_t status;
     vTaskGetInfo(xTaskGetIdleTaskHandleForCore(core),&status,pdFALSE,eInvalid);
     return status.ulRunTimeCounter;
 }
-static void profile(uint32_t begin, uint32_t idle0, uint32_t idle1, bool tx, bool fixture) {
+static void profile(uint32_t begin, uint32_t idle0, uint32_t idle1, bool tx, bool fixture, unsigned slots) {
     uint32_t elapsed = esp_timer_get_time() - begin;
     uint32_t a = idle_time(0)-idle0, b = idle_time(1)-idle1;
     printf("PROFILE us=%lu idle0=%lu idle1=%lu heap=%u minheap=%u stack=%u",
@@ -57,7 +63,7 @@ static void profile(uint32_t begin, uint32_t idle0, uint32_t idle1, bool tx, boo
     puts("");
     if (fixture && tx) {
         // 16 slots per line, one telemetry period. Zero marks an unused slot.
-        for (int i=0; i<SLOTS; i+=16) {
+        for (int i=0; i<slots; i+=16) {
             printf("AGE %d ",i+1);
             for (int j=0; j<16; j++) printf("%04x",age_us[i+j]);
             puts("");
@@ -128,7 +134,7 @@ static int fire(uint32_t target) {
 }
 #endif
 
-static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode) {
+static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsigned slots) {
     worst = misses = fills = completed = 0;
     for (unsigned i = 0; i < 3; ++i) {
 #if BENCH_RF
@@ -151,7 +157,7 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode) {
     for (int i = 0; i < CHANNELS; ++i) in.rc.ch[i] = 992;
     // Use the same setup window on the first frame as between frames.
     uint32_t target = now() + SLOT_US * CPU - BANKS * BANK_CYCLES;
-    for (unsigned slot = 1; slot <= SLOTS; ++slot, target += SLOT_US * CPU) {
+    for (unsigned slot = 1; slot <= slots; ++slot, target += SLOT_US * CPU) {
         if (live) {
             if (!handset_fresh(&in)) {
 #if !BENCH_RF
@@ -173,7 +179,13 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode) {
             // Give the decoder the saved mixer time before preparing TX.
             // Resume at the nominal end of nine banks. An ordinary uplink
             // also has a radio close step that a listening slot skips.
-            if (slot < SLOTS) {
+#if BENCH_ENDURANCE
+            // Check in a listening slot every 3.84 s, including the end.
+            if (mode==FIX_CYCLE && slot%SLOTS==0 &&
+                10*phy_get_tsens_value()-temperature_sensor_ll_load_calib_param() >= 600)
+                return -EOVERFLOW;
+#endif
+            if (slot < slots) {
                 uint32_t resume = target + BANKS * BANK_CYCLES;
                 int32_t spare = (int32_t)(resume - now());
                 if (spare < min_rx_spare) min_rx_spare = spare;
@@ -257,6 +269,9 @@ static void command(char *s) {
         printf(" rxgain=%d",rx_gain);
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
         printf(" pattern=late");
+#if BENCH_ENDURANCE
+        printf(" cycle=3840");
+#endif
 #endif
 #endif
         puts("");
@@ -317,6 +332,13 @@ static void command(char *s) {
         if (!strncmp(s,"UART ",5)) { id = s+5; live = true; }
 #if BENCH_RF
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+#if BENCH_ENDURANCE
+        if (!strncmp(s,"SHIELDED CYCLE 4 ",17)) {
+            tx = tlm = live = fixture = true;
+            mode = FIX_CYCLE;
+            id = s+15;
+        }
+#endif
         if (!strcmp(s,"SHIELDED BAND 4 12345679")) {
             tx = tlm = live = fixture = band = true;
             id = "4 12345679";
@@ -351,7 +373,14 @@ static void command(char *s) {
         uint32_t idle0 = idle_time(0), idle1 = idle_time(1);
         uint32_t begin = esp_timer_get_time();
 #endif
-        int r = run(tx,live,fixture,mode);
+        unsigned slots=SLOTS;
+#if BENCH_ENDURANCE
+        if (mode==FIX_CYCLE) {
+            slots=MAX_SLOTS;
+            printf("CYCLE uid=%s slots=%u\n",id+2,slots);
+        }
+#endif
+        int r = run(tx,live,fixture,mode,slots);
         handset_return(false);
         if (fixture) fixture_stop();
 #if BENCH_RF
@@ -361,7 +390,7 @@ static void command(char *s) {
             printf("TURN min_spare_cycles=%ld\n",min_rx_spare);
 #endif
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-        profile(begin,idle0,idle1,tx,fixture);
+        profile(begin,idle0,idle1,tx,fixture,slots);
         if (tx && fixture) printf("STARTUP extra=%u\n",link_state.band_sync ? 3u : link_state.early_sync);
 #endif
         // A second queued command must not launch another cycle.

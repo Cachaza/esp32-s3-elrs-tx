@@ -106,13 +106,16 @@ static void simulator(void *arg) {
     for (;;) {
         fixture_mode_t mode = ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
         unsigned blocks = mode == FIX_DROP ? 1 : 3;
+#if BENCH_ENDURANCE
+        if (mode == FIX_CYCLE) blocks *= 4;
+#endif
         TickType_t tick = xTaskGetTickCount();
         const unsigned block = 80*4*SLOT_US/(RADIO_MS*1000);
         for (unsigned n=0; generating && n < blocks*block; ++n) {
             // The fixture RX generally needs the second sync to enable its
             // channel updates. Center transitions between sync opportunities.
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-            const uint8_t *frame = vectors[n>=3*block/2 && n<5*block/2];
+            const uint8_t *frame = vectors[n%(3*block)>=3*block/2 && n%(3*block)<5*block/2];
 #else
             const uint8_t *frame = vectors[(n/block)&1];
 #endif
