@@ -67,7 +67,7 @@ def shutdown(rx, ask, fixture):
         raise RuntimeError(f'Shutdown unconfirmed, reset both boards. {errors}')
 
 
-def confirm_stop(tx, log):
+def confirm_stop(tx, log, expected_frames=3600):
     # The 115200 baud age dump alone takes ~1.55 s after a stop.
     # Reuse the short fixture's 6 s command budget, including serial delays.
     start = time.monotonic()
@@ -80,7 +80,7 @@ def confirm_stop(tx, log):
                 row = dict(part.split('=',1) for part in line.split()[1:])
                 # Xtensa newlib ECANCELED. A completed burst can race '!'.
                 if row['tx']=='1' and (row['rc']=='-140' or
-                                       (row['rc']=='0' and row['frames']=='3600')):
+                                       (row['rc']=='0' and row['frames']==str(expected_frames))):
                     return row
                 break
     except Exception as exc:
@@ -88,7 +88,7 @@ def confirm_stop(tx, log):
     raise RuntimeError('TX stop unconfirmed, reset TX')
 
 
-def finish(rx, ask, fixture, dump, restore=False, abort=None):
+def finish(rx, ask, fixture, dump, restore=False, abort=None, expected_frames=3600):
     # Keep the first failure, especially an unconfirmed shutdown, even if
     # recovery or restoration also fails. All cleanup is interrupt-protected.
     def reset_limit():
@@ -101,7 +101,7 @@ def finish(rx, ask, fixture, dump, restore=False, abort=None):
         actions.append(lambda: tx.write(b'!'))
     actions.append(lambda: shutdown(rx,ask,fixture))
     if abort:
-        actions.append(lambda: confirm_stop(tx,log))
+        actions.append(lambda: confirm_stop(tx,log,expected_frames))
     if dump: actions.append(dump)
     if restore: actions.append(reset_limit)
     failure=None

@@ -4,8 +4,11 @@ enum { SOAK_LIMIT=61440, PAGE_BITS=256, IQ_LIMIT=8192 };
 static EXT_RAM_BSS_ATTR uint16_t soak_slot[SOAK_LIMIT];
 static EXT_RAM_BSS_ATTR int16_t incident_iq[IQ_LIMIT*2];
 static unsigned incident_slot, incident_n, incident_index;
+#include <stdatomic.h>
+static atomic_bool snapshot_pending;
+static int incident_tfix, incident_cfo_milli, incident_dt_milli;
 static bool incident_probe;
-static unsigned soak_cursor, soak_page;
+static unsigned soak_cursor, soak_page, previous_cursor;
 
 // Test vector envelope, not a filter for arbitrary handset traffic. ACK is
 // checked offline against the TX. Never substitute or repair a bad packet.
@@ -24,9 +27,15 @@ static bool soak_permits(const uint8_t *p, int slot) {
 // Export a lossless receipt mask plus a digest of actual slot, hop and all
 // eight received bytes. Only after shutdown, in ascending page order.
 static void soak_dump(unsigned page) {
+    // A dropped serial response can be requested again after shutdown.
+    if (soak_page && page==soak_page-1) {
+        soak_page=page;
+        soak_cursor=previous_cursor;
+    }
     if (page!=soak_page || page>=SOAK_LIMIT/PAGE_BITS || trace_used>SOAK_LIMIT) {
         ELRS_REPLY("TXERR page\n"); return;
     }
+    previous_cursor=soak_cursor;
     uint8_t mask[PAGE_BITS/8]={0};
     uint32_t hash=2166136261u;
     unsigned max_error=0, full=0, listed=0;

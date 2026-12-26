@@ -7,11 +7,7 @@ import time
 
 from bench4 import finish, validate
 from analyze import require
-from soak_report import audit
-
-
-def fields(line):
-    return dict(word.split('=',1) for word in line.split() if '=' in word)
+from soak_report import audit, fields
 
 
 def run(args):
@@ -28,6 +24,13 @@ def run(args):
         def ask(cmd):
             rx.write((cmd+'\n').encode())
             line=rx.readline().decode().strip()
+            # Only the previous dump page can be retransmitted. Never
+            # retry commands which change RF state.
+            if not line and cmd.startswith('TRACE PAGE '):
+                log('HOST retry',cmd,'empty')
+                rx.reset_input_buffer()
+                rx.write((cmd+'\n').encode())
+                line=rx.readline().decode().strip()
             log('RX',cmd,line)
             if cmd.startswith(('TRACE MON','TRACE PAGE','TRACE EVENT','TRACE IQ','TRACE FIXTURE',
                                'TRACE SEEK','TRACE REPLIES','TRACE CODES')):
@@ -68,7 +71,7 @@ def run(args):
         rx.reset_input_buffer()
         log('HOST',f'cycles={args.cycles} uid={args.uid} test={args.test}')
         for cmd,expected in [('STATUS','STATUS rf_build=1 '),('RXGAIN 32','OK'),
-                             ('BUILD',f"BUILD elf={hashes['s3link.elf']} rxgain=32 pattern=late soak=61440")]:
+                             ('BUILD',f"BUILD elf={hashes['s3link.elf']} rxgain=32 pattern=late soak=61440 grid=1")]:
             tx.write((cmd+'\n').encode())
             reply=tx.readline().decode().strip()
             log('TX',reply)
@@ -110,6 +113,7 @@ def run(args):
             # The shifted phase avoided most USB/reply collisions. Read
             # the TX between deadlines so a reset or early exit stops RX.
             samples=0
+            snapshot=False
             while time.monotonic()-start<slots*.004+6:
                 elapsed=time.monotonic()-start
                 due=1.898+3.84*samples
@@ -126,18 +130,23 @@ def run(args):
                 tx.timeout=max(.001,min(.1,due-elapsed)) if samples<args.cycles*4 else .1
                 line=tx.readline().decode(errors='replace').strip()
                 if line: log('TX',line)
+                # The long serial proof dump can exceed the receiver's
+                # one-second lock timeout. Sample at the first RF-off line.
+                if line.startswith('FIXTURE sent='):
+                    ask('TXN?')
+                    ask('TXACQ?')
+                    snapshot=True
                 if line.startswith('RESULT '):
                     active=False
                     break
                 require(not re.search('watchdog|panic|Guru Meditation|rst:|ESP-ROM',line,re.I),line)
             require(not active,'TX timed out')
-            ask('TXN?')
-            ask('TXACQ?')
+            require(snapshot,'missing RF-off status')
         finally:
             for sig in old: signal.signal(sig,signal.SIG_IGN)
             try:
                 finish(rx,ask,True,dump if tracing else None,restore=True,
-                       abort=(tx,log) if active else None)
+                       abort=(tx,log) if active else None, expected_frames=args.cycles*3600)
             finally:
                 for sig,handler in old.items(): signal.signal(sig,handler)
 
@@ -155,4 +164,7 @@ if __name__=='__main__':
     if not re.fullmatch('[0-9a-f]{8}',args.uid) or not int(args.uid,16):
         parser.error('expected a nonzero 8-digit lowercase public UID')
     run(args)
-    print(audit(args.log))
+    result = audit(args.log)
+    print(result)
+    if result.get('target') is False:
+        raise SystemExit(2)  # trace is intact, but at least one direction missed 99.9%

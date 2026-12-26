@@ -33,8 +33,10 @@ def apply(insert, replace, uid):
     if (!tracing && !tune.on) {
         unsigned pos;
         if (!strcmp(l,"TRACE EVENT")) {
-            ELRS_REPLY("TXS event=%u index=%u iq=%u probe=%u\n",
-                incident_slot,incident_index,incident_n,(unsigned)incident_probe);
+            if (atomic_load(&snapshot_pending)) { ELRS_REPLY("TXERR busy\n"); return; }
+            ELRS_REPLY("TXS event=%u index=%u iq=%u probe=%u tfix=%d cfo_milli=%d dt_milli=%d\n",
+                incident_slot,incident_index,incident_n,(unsigned)incident_probe,
+                incident_tfix,incident_cfo_milli,incident_dt_milli);
             return;
         }
         if (sscanf(l,"TRACE PAGE %u",&pos)==1) { soak_dump(pos); return; }
@@ -49,13 +51,20 @@ def apply(insert, replace, uid):
 ''')
     insert(worker,'        uint8_t trace_path=0, trace_candidate=0;', '''
         const int16_t *diagnostic_iq=NULL;
-        int diagnostic_count=0;
+        int diagnostic_count=0, diagnostic_tfix=0;
+        float diagnostic_cfo=0, diagnostic_dt=0;
+        bool snapshot=false;
 ''')
     insert(worker,'                clean_ny = nyc;', '''
                 if (j.split && nyc>0 && nyc<=IQ_LIMIT) {
                     diagnostic_iq=qch;
                     diagnostic_count=nyc;
                 }
+''')
+    insert(worker,'                if (j.split && fine_on && combo.active) {', '''
+                diagnostic_tfix=tfix;
+                diagnostic_cfo=fine_track.cfo;
+                diagnostic_dt=fine_track.dt;
 ''')
     replace(worker,'const bool permitted = fixture_permits(d[0].payload);',
             'const bool permitted = soak_permits(d[0].payload,n_abs);')
@@ -69,6 +78,41 @@ def apply(insert, replace, uid):
                                     incident_slot=n_abs;
                                     incident_index=i;
                                     incident_n=diagnostic_count;
-                                    if (incident_n) memcpy(incident_iq,diagnostic_iq,4*incident_n);
+                                    incident_tfix=diagnostic_tfix;
+                                    snapshot=true;
+                                    atomic_store(&snapshot_pending,true);
                                 }
 ''')
+
+    insert(worker,'            if (combo.active && good && j.locked) ser_packet(j.rssi, j.snr_q4);', '''
+            // The decoder still owns qch. Do the PSRAM copy outside dual.mux.
+            if (snapshot) {
+                if (incident_n) memcpy(incident_iq,diagnostic_iq,4*incident_n);
+                incident_cfo_milli=(int)lrintf(diagnostic_cfo*1000);
+                incident_dt_milli=(int)lrintf(diagnostic_dt*1000);
+                atomic_store(&snapshot_pending,false);
+            }
+''')
+
+    # Each 80-hop block visits every RX frequency once. At most two
+    # telemetry tunes of the same LO fall between those visits (one in
+    # each block). Reserve two uses without extending the 256-use limit.
+    # Assumes one RX tune per hop. The four TX-only frequencies cannot
+    # wrap within 16 periods from a cold start (at most 192 visits).
+    # Preserve the upstream PLL lock check and full-tune fallback.
+    insert(cmd,'static unsigned soak_cursor, soak_page, previous_cursor;', '''
+static unsigned soak_early;
+''')
+    replace(cmd,'incident_probe=false;', 'incident_probe=false; soak_early=0;')
+    replace(cmd,'probe=%u tfix=', 'probe=%u early=%u tfix=')
+    replace(cmd,'(unsigned)incident_probe,','(unsigned)incident_probe,soak_early,')
+    replace(worker,'if (clean_fs4_now) s3_quick_tune(tune, 400);', '''
+                    if (clean_fs4_now) {
+                        unsigned k=tune-2390u;
+                        if (tracing && k<sizeof(s3_cap_uses) && s3_cap[k] &&
+                            s3_cap_uses[k]>=UINT8_MAX-2 && s3_cap_uses[k]<UINT8_MAX) {
+                            s3_cap_uses[k]=UINT8_MAX;
+                            ++soak_early;
+                        }
+                        s3_quick_tune(tune,400);
+                    }''')

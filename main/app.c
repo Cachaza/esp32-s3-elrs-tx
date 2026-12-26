@@ -315,7 +315,7 @@ static void command(char *s) {
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
         printf(" pattern=late");
 #if BENCH_SOAK
-        printf(" soak=%u",SOAK_MAX);
+        printf(" soak=%u grid=1",SOAK_MAX);
 #elif BENCH_ENDURANCE
         printf(" cycle=3840 input=1");
 #endif

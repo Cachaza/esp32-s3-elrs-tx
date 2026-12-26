@@ -27,6 +27,12 @@ static link_t link_copy;
 static unsigned size, peak, slot, captures, good, stats, largest, filter_max;
 static uint8_t last[8];
 static int timing;
+#if BENCH_SOAK
+// One hex digit per window. 0 is a miss. 1..9 name the successful
+// alignment on the normal grid. The extra earlier look is diagnostic
+// only: never advance the ACK, stats or CRSF state on this evidence.
+static char attempts[64*REPLIES];
+#endif
 static elrs4_tx_state_t dl;
 static atomic_bool ack;
 static uint8_t received[ELRS4_CRSF_MAX_FRAME], received_len;
@@ -52,6 +58,9 @@ static void decode(void *arg) {
                 received_len = len;
             }
             handset_reply(f.data,frame,len);
+#if BENCH_SOAK
+            attempts[captures-1]='1'+i;
+#endif
             ++good;
             if ((f.data[0]&3)==0) {
                 ++stats;
@@ -60,6 +69,16 @@ static void decode(void *arg) {
             timing = start/(2*LORA_TIME_ONE) + START_US;
             break;
         }
+#if BENCH_SOAK
+        if (attempts[captures-1]=='0') {
+            // At -667 us the two reference symbols start at +771 us.
+            // One further half-symbol would precede our +750 us capture.
+            int32_t start = (-195-472-START_US)*2*LORA_TIME_ONE;
+            lora_frame_t f;
+            if (lora_receive(iq,size,peak,&start,&f) && !f.failed &&
+                valid_downlink(&link_copy,slot,f.data)) attempts[captures-1]='a';
+        }
+#endif
         xSemaphoreGive(idle);
     }
 }
@@ -78,6 +97,9 @@ void telemetry_begin(const link_t *link) {
     link_copy = *link;
     captures = good = stats = largest = filter_max = 0;
     timing = 0;
+#if BENCH_SOAK
+    memset(attempts,'0',sizeof attempts);
+#endif
     received_len = 0;
     ack = false;
     uint8_t uid[6] = {0};
@@ -87,6 +109,9 @@ void telemetry_begin(const link_t *link) {
 }
 
 int telemetry_capture(uint32_t n, uint32_t target) {
+#if BENCH_SOAK
+    if (captures>=sizeof attempts) return -ENOSPC;
+#endif
     if (!xSemaphoreTake(idle,0)) return -EBUSY;
     int r = esp_sdr_set_freq(2396 + channel(&link_copy,n));
     if (r) goto error;
@@ -132,6 +157,12 @@ void telemetry_report(void) {
         for (int i=0; i<received_len; ++i) printf("%02x",received[i]);
     }
     puts("");
+#if BENCH_SOAK
+    for (unsigned i=0;i<captures;i+=REPLIES) {
+        unsigned n=captures-i;
+        printf("GRID %u %.*s\n",i,(int)(n<REPLIES?n:REPLIES),attempts+i);
+    }
+#endif
     xSemaphoreGive(idle);
 }
 
