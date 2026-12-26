@@ -21,6 +21,8 @@ The [two 4.x runs](docs/results.md#final-firmware) include initial sync. The rec
 
 ## Repeatability
 
+I changed how the S3 receiver listens for the first sync. In [12 paired tests](docs/acquisition.md#paired-results), it caught the opening sync every time and updated the controls in **18.16 to 18.30 ms**. With the original search it took at least 1.28 s and one burst never updated. Both used the same transmitter schedule. This measures startup on the two S3s. The median estimated delay once linked was about 7.5 ms either way.
+
 I ran [60 more 4.x bursts](docs/validation.md) at a lower telemetry receive gain. The S3 receiver reported its first sync at 1.28 s in 57 runs and 2.56 s in three. The transmitter decoded 2,331 of 2,340 attempted replies across 3,600 scheduled windows. The original gain gave only 79 of 160 in a separate sweep. This depends on the setup.
 
 In a separate [28-run startup test](docs/startup.md), the first channel update took a median of 601 ms with extra sync packets and 1,288 ms with the normal schedule. The early mode still had three late starts. It stays optional and only runs on the S3 test fixture.

@@ -79,10 +79,20 @@ def compare(directory, manifest, experiment='band'):
             for field in ('sfd','resets','synclocks','inphase','payload'):
                 r[field]=after[field]-before[field]
                 require(r[field]>=0,f'counter reset {path}')
+        # The fixture checker may have returned early on a failed start.
+        # Independently verify the pin guards and a continuously lost state.
+        for command in ('TXSER?', 'TXOUT?'):
+            require(text.splitlines().count(f'RX {command} TXERR outputs disabled')==1,
+                    'missing output guard')
+        if r['applied_ms'] is None:
+            states=re.findall(r'^RX TRACE STATE TXS updates=(\d+) age_ms=\d+ lost=(\d+) trips=(\d+)',text,re.M)
+            require(len(states)==5 and len(set(states))==1 and states[0][1]=='1' and
+                    r['tries']==0,'activity without a control update')
         d=diagnostics(text,r)
         require(d['priority']==(experiment=='priority' and arm),'unexpected probe mode')
         expect_seek=experiment in ('seek','seek-reset') and arm
         require(d['seek']==expect_seek,'unexpected search mode')
+        require('HOST wait_us ' not in text,'delayed start in paired comparison')
         search_diagnostics(text,r,expect_seek)
         if experiment=='priority':
             order,=re.findall(r'^RX TRACE ORDER (TXS .+)$',text,re.M)
@@ -103,13 +113,17 @@ def compare(directory, manifest, experiment='band'):
         group=[r for r in results if r['arm']==arm]
         applied=[r['applied_ms'] for r in group if r['applied_ms'] is not None]
         print(experiment if arm else 'normal',len(group),'runs',len(applied),'with updates',
+              sum(t<=350 for t in applied),'by 350 ms',
               sum(t<=TARGET_MS for t in applied),'by',TARGET_MS,'ms',
               sum(r['check']=='pass' for r in group),'fixture passes')
         print('matched sync ms',dict(Counter(r['matched_sync_ms'] for r in group)))
-        for key in ('first','applied_ms','post_latency','gap'):
+        for key in ('first','applied_ms','post_latency','jitter','gap'):
             values=[v for r in group for v in (r[key] if isinstance(r[key],list) else [r[key]]) if v is not None]
             if values:
-                print(key,'observed min/median/max',*(round(v,2) for v in (min(values),median(values),max(values))))
+                values.sort()
+                p95=values[(95*len(values)-1)//100]  # nearest rank
+                print(key,'observed min/median/p95/max',*(round(v,2) for v in
+                      (values[0],median(values),p95,values[-1])))
         keys=['rx','rc_after','rc_slots','reply','tries','windows','before_plan','errors','battery','cal']
         if 'probes' in group[0]: keys.extend(('probes','triggers','stream_locks'))
         if 'reordered' in group[0]: keys.append('reordered')

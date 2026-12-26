@@ -20,6 +20,8 @@ experiment.add_argument('--compare-prime',action='store_true',
 parser.add_argument('--prime',action='store_true')
 experiment.add_argument('--compare-phase',action='store_true',
                         help='compare 8 and 80 misses before dropping initial timing')
+experiment.add_argument('--compare-seek-reset',action='store_true',
+                        help='compare ordinary and sync-only search after an RX reset on each trial')
 experiment.add_argument('--compare-seek',action='store_true',
                         help='compare ordinary and sync-only search with a --seek RX')
 experiment.add_argument('--compare-priority',action='store_true',
@@ -36,8 +38,9 @@ args = parser.parse_args()
 if args.prime and not args.maintenance:
     parser.error('--prime requires --maintenance')
 band = args.compare_band or args.compare_combined
-phase = args.compare_phase or args.compare_reset or args.compare_priority or args.compare_seek
-reset = args.compare_prime or args.compare_reset
+seek = args.compare_seek or args.compare_seek_reset
+phase = args.compare_phase or args.compare_reset or args.compare_priority or seek
+reset = args.compare_prime or args.compare_reset or args.compare_seek_reset
 prepared = args.maintenance or args.compare_prime or band or phase
 if (args.compare_startup or args.compare_prime or band or phase) and (len(args.gains)%4 or len(set(args.gains))!=1):
     parser.error('comparison needs a multiple of four identical gains for balanced order')
@@ -51,7 +54,7 @@ for index, gain in enumerate(args.gains):
     alternate = index%4 in (1,2)
     if band:
         startup = 'band' if alternate else 'normal'
-    limit = 80 if args.compare_combined or args.compare_priority or (alternate and not args.compare_seek) else 8
+    limit = 80 if args.compare_combined or args.compare_priority or (alternate and not seek) else 8
     prime = band or phase or args.prime or (args.compare_prime and alternate)
     if reset:
         subprocess.run([sys.executable,'-m','esptool','--chip','esp32s3','-p',args.rx,'run'],
@@ -63,7 +66,7 @@ for index, gain in enumerate(args.gains):
         '--stop-c',str(args.stop_c),'--rx-gain',str(gain),'--log',str(log)]
         + (['--startup',startup] if startup else [])
         + (['--maintenance'] if prepared else [])
-        + (['--seek'] if args.compare_seek and alternate else [])
+        + (['--seek'] if seek and alternate else [])
         + (['--probe-order','priority' if alternate else 'normal'] if args.compare_priority else [])
         + (['--prime'] if prime else [])
         + (['--phase-limit',str(limit)] if phase or args.compare_combined else []),
@@ -83,7 +86,8 @@ for index, gain in enumerate(args.gains):
     print(index, gain, error, flush=True)
     if error and not error[0].startswith('ValueError: '+str(log)+':'):
         raise SystemExit('Run aborted. Check log and reset both boards before continuing.')
-    if reset and fields('RX TRACE '+('PRIME' if prime else 'PREP'))['age']!='-1':
+    preparation='SEEK' if seek and alternate else 'PRIME' if prime else 'PREP'
+    if reset and fields('RX TRACE '+preparation)['age']!='-1':
         raise SystemExit('RX timer was already running after reset')
     if (startup or prepared) and fields('TX STARTUP')['extra'] != str({None:0,'normal':0,'early':1,'band':3}[startup]):
         raise SystemExit('TX startup schedule did not match request')

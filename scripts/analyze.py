@@ -94,6 +94,13 @@ def band_slots(uid=0x12345679):
             yield 4*hop+2
 
 
+def legacy_manifest(manifest):
+    # The first receiver build predates TRACE BUILD. Its manifest also
+    # contains esp_sdr.elf, but the logs have only a TX hash prefix.
+    return any(line.split()[-1]=='build-rx4/esp_sdr.elf'
+               for line in manifest.read_text().splitlines() if line.strip())
+
+
 def analyze(path, manifest=None, quarantine=False):
     text = path.read_text()
     def rows(prefix):
@@ -106,7 +113,7 @@ def analyze(path, manifest=None, quarantine=False):
         hashes = {Path(file).name:digest for digest,file in
                   (line.split() for line in manifest.read_text().splitlines())}
         tx, = re.findall(r'^TX BUILD elf=(\w+) ',text,re.M)
-        if 'esp_sdr.elf' in hashes:
+        if not legacy_manifest(manifest):
             rx, = re.findall(r'^RX TRACE BUILD TXS elf=(\w+)$',text,re.M)
             require(late and tx==hashes['s3link.elf'] and rx==hashes['esp_sdr.elf'],'ELF mismatch')
         else:
@@ -260,7 +267,7 @@ def report(paths,manifest=None,quarantine=False):
     print("CRC-selected locked RX packets only. Post and gap exclude acquisition.")
     print("First and sync in ms from scheduled start. Latency estimates and SFD residuals in us.")
     if not manifest: print("No image manifest supplied. Identity unchecked.")
-    elif 'esp_sdr.elf' not in manifest.read_text(): print("Legacy TX prefix only. RX identity unavailable.")
+    elif legacy_manifest(manifest): print("Legacy TX prefix only. RX identity unavailable.")
     groups = defaultdict(list)
     for path in paths:
         r = analyze(path,manifest,quarantine)

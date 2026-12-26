@@ -1,0 +1,18 @@
+TXOFF TXOK off
+TXHEAT? TXS heat temp=54 raw=40 on=0 amp=32
+TRACE BUILD TXS elf=ac979c10516250e89095d8b0fb8c37a32595624b8c6787e4f01d13a878742dc9
+TXOUT? TXERR outputs disabled
+TXSER? TXERR outputs disabled
+TRACE SEEK TXS at=14355139 age=-1 did=0 took=35416 count=2 primed=47 stale=0
+TRACE START TXS records=0
+TXACQ? TXS acq phase=0 locked=0 stage=0 sfd=0 acq=0 resets=0 synclocks=0 caps=2485 inphase=0 tries=0 found=0 payload=0 got=0 crc=0 valid=0 t=14400345
+TXLONG 1 TXOK long=1
+TXON TXOK on
+TXACQ? TXS acq phase=0 locked=0 stage=0 sfd=0 acq=0 resets=0 synclocks=0 caps=2576 inphase=0 tries=0 found=0 payload=0 got=0 crc=0 valid=0 t=18289162
+TXOFF TXOK off
+TXDEMO 0 TXOK demo=0
+TXHEAT? TXS heat temp=54 raw=40 on=0 amp=32
+TRACE STOP TXS records=0
+TRACE SEARCH TXS probes=7673 triggers=0 locked=0
+TRACE STATE TXS updates=0 age_ms=18314 lost=1 trips=0 cutoff_ms=0
+TXHEAT? TXS heat temp=54 raw=40 on=0 amp=32

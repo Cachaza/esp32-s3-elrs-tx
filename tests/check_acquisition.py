@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+import re
 import tempfile
 import sys
 import unittest
@@ -9,7 +10,7 @@ import unittest
 root=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(root/'scripts'))
 from analyze import analyze, band_slots, searchable_hops
-from acquisition_report import compare, gap_slots
+from acquisition_report import compare, gap_slots, search_diagnostics
 
 base=root/'docs/evidence/acquisition'
 
@@ -80,6 +81,56 @@ class Acquisition(unittest.TestCase):
         runs=self.trials('reset')
         self.assertTrue(all(r['age']==-1 and r['primed']>0 for r in runs))
         self.assertEqual([i for i,r in enumerate(runs) if r['applied_ms']>1300],[10])
+
+    def test_search_receipts(self):
+        path=base/'seek-pilot/000.log'
+        pilot=analyze(path,base/'seek-pilot.sha256')
+        self.assertEqual((pilot['matched_sync_ms'],pilot['first'],pilot['reply']),(0,12,60))
+        self.assertAlmostEqual(pilot['applied_ms'],18.07,places=2)
+        text=path.read_text()
+        search_diagnostics(text,{'synclocks':1},True)
+        for bad in (text.replace('triggers=1','triggers=0'),text.replace('probes=712','probes=0'),
+                    text.replace('TRACE SEARCH','TRACE BROKEN')):
+            self.assertNotEqual(bad,text)
+            with self.assertRaises(ValueError):
+                search_diagnostics(bad,{'synclocks':1},True)
+        quiet=(base/'quiet.log').read_text()
+        self.assertIn('TRACE SEARCH TXS probes=7673 triggers=0 locked=0',quiet)
+        self.assertRegex(quiet,r'TRACE STATE TXS updates=0 .* lost=1 ')
+
+    def test_fallback(self):
+        path=base/'fallback/000.log'
+        run=analyze(path,base/'fallback.sha256')
+        data=path.read_text()
+        wait,=re.findall(r'^HOST wait_us (\d+)$',data,re.M)
+        self.assertGreaterEqual(int(wait),3200000)
+        search_diagnostics(data,run,True)
+        self.assertEqual((run['triggers'],run['stream_locks'],run['matched_sync_ms']),(0,0,1280))
+        self.assertEqual((run['check'],run['reply'],run['tries']),('pass',40,40))
+
+    def test_opening_sync(self):
+        runs=self.trials('seek')
+        self.assertEqual(len(runs),24)
+        for arm,counts in ((False,(399,400,5957,5980)),(True,(712,720,10692,10764))):
+            group=[r for r in runs if r['arm']==arm]
+            self.assertEqual(tuple(sum(r[k] for r in group)
+                for k in ('reply','tries','rc_after','rc_slots')),counts)
+        self.assertIsNone(runs[7]['applied_ms'])
+        self.assertEqual(runs[7]['rx'],289)
+        for r in runs:
+            if r['arm']:
+                self.assertEqual((r['triggers'],r['stream_locks'],r['matched_sync_ms'],r['first']),
+                                 (1,1,0,12))
+                self.assertEqual(r['check'],'pass')
+
+    def test_reset_search(self):
+        runs=self.trials('seek-reset')
+        self.assertEqual(len(runs),8)
+        self.assertTrue(all(r['check']=='pass' and r['age']==-1 for r in runs))
+        for r in runs:
+            self.assertEqual(r['matched_sync_ms'],0 if r['arm'] else 1280)
+        with self.assertRaisesRegex(ValueError,'ELF mismatch'):
+            analyze(base/'seek-reset/001.log',base/'seek.sha256')
 
     def test_bad_limit(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -117,6 +117,8 @@ def main():
                         help='check the RX calibration deadline before a trace fixture')
     parser.add_argument('--phase-limit',type=int,choices=(8,80),
                         help='unlocked timing miss limit for a prepared comparison')
+    parser.add_argument('--after-search',action='store_true',
+                        help='on a freshly reset RX, let the 3.2 s search expire before TX starts')
     parser.add_argument('--seek',action='store_true',help='requires the separate --seek RX build')
     parser.add_argument('--probe-order',choices=('normal','priority'))
     parser.add_argument('--prime',action='store_true',help='also cache missing RX reply tuning codes')
@@ -126,6 +128,8 @@ def main():
     args = parser.parse_args()
     if args.phase_limit and not args.maintenance:
         parser.error('--phase-limit requires --maintenance')
+    if args.after_search and not args.seek:
+        parser.error('--after-search requires --seek')
     if args.seek and (not args.prime or args.probe_order or args.startup not in (None,'normal')):
         parser.error('--seek requires --prime with normal TX and default probe order')
     if args.probe_order and not args.prime:
@@ -179,7 +183,10 @@ def main():
             if args.maintenance:
                 prepared = time.monotonic()
                 if args.seek:
-                    ask('TRACE SEEK')
+                    prep=ask('TRACE SEEK')
+                    if args.after_search and ('age=-1' not in prep.split() or
+                            int(prep.split('at=')[1].split()[0])>=6_000_000):
+                        raise RuntimeError('Reset RX immediately before the fallback check')
                 elif args.probe_order=='priority':
                     ask('TRACE PRIORITY')
                 else:
@@ -207,6 +214,14 @@ def main():
             # 4.15 s setup and burst. A delayed host must repeat preparation.
             if args.maintenance and time.monotonic()-prepared >= 1:
                 raise RuntimeError('RX preparation expired')
+            if args.after_search:
+                # A freshly reset RX is well inside the 300 s calibration
+                # interval. Keep the 1 s host budget around the 3.2 s wait.
+                waiting=time.monotonic()
+                time.sleep(3.2)
+                log('HOST wait_us',int((time.monotonic()-waiting)*1e6))
+                if time.monotonic()-prepared>=4.2:
+                    raise RuntimeError('Fallback preflight expired')
             tx.write(f'SHIELDED {mode} 4 12345679\n'.encode())
             start = time.monotonic()
             # Measured ~330 ms setup. Profile CH1 is high from 1.92 to 3.20 s.
