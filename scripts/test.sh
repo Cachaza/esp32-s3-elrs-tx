@@ -19,3 +19,4 @@ cc -std=gnu11 -O2 -Wall -Wextra -Imain -I"$c5" tests/protocol.c main/link.c main
 cc -std=gnu11 -O2 -Wall -Wextra -Werror -Imain tests/filter.c -o .local/filter
 .local/filter
 python3 tests/test_rx_acquire.py
+scripts/long_uid.sh
