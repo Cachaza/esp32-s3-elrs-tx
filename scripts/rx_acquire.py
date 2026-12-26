@@ -52,6 +52,8 @@ static __attribute__((noinline)) bool rx_seek_step(int64_t now, elrs_job_t *j, u
     if (!seek_until) return false;
     int tk[2];
     for (int q=0;q<2;q++) xQueueReceive(dual_free,&tk[q],portMAX_DELAY);
+    // A previous split job can release its buffer before the CRC check.
+    while (clean_worker_busy || uxQueueMessagesWaiting(dual_jobs)) vTaskDelay(1);
     const bool done = dual.locked || !tracing || !tune.on || now>=seek_until;
     if (done) {
         seek_lock=dual.locked;
@@ -124,7 +126,7 @@ static int64_t seek_until;
         return;
     }
     if (!strcmp(l,"TXON") && seek_requested) {
-        if (!tracing || !dual.r250 || dual.ring || !dual.hop || bind_run || rp->code!=27 || rp->slow) {
+        if (!tracing || dual.locked || !dual.r250 || dual.ring || !dual.hop || bind_run || rp->code!=27 || rp->slow) {
             ELRS_REPLY("TXERR seek unavailable\n");
             return;
         }
