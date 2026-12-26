@@ -179,14 +179,18 @@ static void sessions(unsigned uids, bool early=false, bool band=false) {
 #if ELRS == 4
 // Deliberately tune the mock radio to each off-channel sync, then lose the
 // receiver's hop counter. This isolates ProcessRfPacket_SYNC from scanning.
-static void pretuned_syncs(unsigned uids) {
+static void pretuned_syncs(unsigned uids, bool band=false) {
     unsigned joins=0;
     for (unsigned u=0; u<uids; ++u) {
         link_t l;
         set_uid(u,&l);
-        l.early_sync=l.telemetry=true;
+        l.telemetry=true; l.early_sync=!band; l.band_sync=band;
         rc_t rc={};
-        for (unsigned slot=5; slot<320; slot+=32) {
+        for (unsigned slot=5; slot<960; ++slot) {
+            if (band) {
+                int offset_khz=1000*(int(FHSSsequence[slot/4])-40)+400;
+                if (slot%4!=2 || slot%16==14 || !(slot/4%80) || abs(offset_khz)>=7450) continue;
+            } else if (slot>=320 || (slot-5)%32) continue;
             connectionState=disconnected;
             connectionHasModelMatch=false;
             OtaNonce=0;
@@ -347,5 +351,6 @@ int main() {
     puts("Search-band sync experiment");
     sessions(256,false,true);
     pretuned_syncs(256);
+    pretuned_syncs(256,true);
 #endif
 }

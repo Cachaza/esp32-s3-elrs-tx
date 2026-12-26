@@ -119,7 +119,7 @@ static unsigned long schedule(unsigned uids, bool early=false, bool band=false) 
             // immediate-sync path. This tests packet equivalence, not its policy.
             if (early && slot >= 5 && slot <= 293 && (slot-5)%32==0) syncSpamCounter = 1;
             int offset_khz = 1000 * (int(FHSSsequence[(slot/4)%240])-40) + 400;
-            if (band && slot<960 && slot%4==2 && (slot/4)%80 &&
+            if (band && slot<960 && slot%4==2 && slot%16!=14 && (slot/4)%80 &&
                 abs(offset_khz)<7450) syncSpamCounter = 1;
             unsigned before = mockRadio.count;
             timerCallback();

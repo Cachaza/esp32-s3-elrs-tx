@@ -96,7 +96,7 @@ static void test_band_sync(void) {
             packet(&normal,n,&rc,a);
             packet(&band,n,&rc,b);
             int khz=1000*(channel(&normal,n)-40)+400;
-            if (v==4 && t && n<960 && n%4==2 && (n/4)%80 && khz>-7450 && khz<7450) {
+            if (v==4 && t && n<960 && n%4==2 && n%16!=14 && (n/4)%80 && khz>-7450 && khz<7450) {
                 assert((a[0]&3)==0 && (b[0]&3)==2 && b[1]==n/4 && b[2]==(uint8_t)n);
                 ++changes;
             } else assert(!memcmp(a,b,8));
@@ -109,7 +109,7 @@ static void test_band_sync(void) {
                 aux[index]=n;
             }
         }
-        assert(changes==(v==4 && t ? 42 : 0));
+        assert(changes==(v==4 && t ? 30 : 0));
     }
 }
 

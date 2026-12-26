@@ -362,7 +362,7 @@ static void command(char *s) {
 #endif
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
         profile(begin,idle0,idle1,tx,fixture);
-        if (tx && fixture) printf("STARTUP extra=%u\n",link_state.band_sync ? 2u : link_state.early_sync);
+        if (tx && fixture) printf("STARTUP extra=%u\n",link_state.band_sync ? 3u : link_state.early_sync);
 #endif
         // A second queued command must not launch another cycle.
         while (getchar() != EOF) {}

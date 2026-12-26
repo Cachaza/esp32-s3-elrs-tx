@@ -98,10 +98,10 @@ void packet(const link_t *l, uint32_t slot, const rc_t *rc, uint8_t d[8]) {
     // away from the reply at offset 0 and the normal sync at slot 1.
     bool extra = l->early_sync && l->version == 4 && l->telemetry &&
                  slot < 80 * 4 && slot % 32 == 5;
-    // The pinned S3 searches 2440 MHz +/- 7.45 MHz. Give it two
-    // preceding slots on the same hop to find the frame delimiter.
-    // Leave the normal sync channel alone, including the slot after SYNC.
-    if (l->band_sync && l->version == 4 && l->telemetry && slot < 4*HOPS && slot%4 == 2) {
+    // The pinned S3 searches 2440 MHz +/- 7.45 MHz. Allow at least
+    // one earlier uplink on the hop for delimiter detection. Keep slot
+    // 14 as RC: this RX plans the next reply before it processes slot 15.
+    if (l->band_sync && l->version == 4 && l->telemetry && slot < 4*HOPS && slot%4 == 2 && slot%16 != 14) {
         unsigned ch = l->hop[index];
         extra = ch >= 33 && ch <= 47 && ch != 40;
     }
