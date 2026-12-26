@@ -25,6 +25,8 @@ I ran [60 more 4.x bursts](docs/validation.md) at a lower telemetry receive gain
 
 In a separate [28-run startup test](docs/startup.md), the first channel update took a median of 601 ms with extra sync packets and 1,288 ms with the normal schedule. The early mode still had three late starts. It stays optional and only runs on the S3 test fixture.
 
+The [S3 telemetry filter](docs/maintenance.md#transmitter-filter) took at most 139 µs in 12 runs, down from 820 µs in the earlier series. [Preloading the receiver’s tuning values](docs/maintenance.md) also helped on the first burst after a reset. The transmitter decoded 159 of 160 attempted replies with preloading and 140 of 160 without it. Acquisition remains inconsistent. One of 29 longer-series bursts never updated the controls.
+
 The [upstream comparison](docs/upstream.md) checks packet bytes, hopping and telemetry against ExpressLRS source. The [bench tests](docs/validation.md) check timing, missed packets, channel freshness and software timeouts. The [HW-237 notes](docs/hw-237.md) cover the limits of reusing an nRF24 amplifier.
 
 > **Bench prototype.** Each run sends at most one 3.84-second hop sequence. A physical handset and a stock ExpressLRS receiver still need testing. Range, continuous operation, vehicle failsafe behavior and RF emissions are unverified. Keep RF tests isolated and disconnect all actuators. Do not fly with this firmware.
@@ -63,6 +65,6 @@ I'm looking for help testing a stock 2.4 GHz SX1280 receiver and [CRSF input fro
 
 Built on [NoModem](https://github.com/jonathanmuller/NoModem), [c3-elrs-rx](https://github.com/misaelzapata/c3-elrs-rx) and [a2chub's ESP32-C5 transmitter](https://github.com/a2chub/elrs-sdr-tx-esp32c5). See the [research notes](docs/radio-research.md) and [full credits](THIRD_PARTY.md).
 
-I used Codex and Claude for this project. This is an independent experiment, unaffiliated with ExpressLRS.
+I used Codex, Claude and Gemini for this project. This is an independent experiment, unaffiliated with ExpressLRS.
 
 [GPL-3.0-or-later](LICENSE) for the original code. [Third-party licenses](THIRD_PARTY.md) apply to dependencies, including the AGPL runtime.

@@ -170,9 +170,9 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode) {
         if (link_state.telemetry && slot % TLM_DENOM == 0) {
             int r = telemetry_capture(slot,target);
             if (r) return r;
-            // A faster mixer should give the decoder more time, not enable
-            // the TX front end earlier. Resume sampling the handset at the
-            // same point as after the nine banks of an ordinary uplink.
+            // Give the decoder the saved mixer time before preparing TX.
+            // Resume at the nominal end of nine banks. An ordinary uplink
+            // also has a radio close step that a listening slot skips.
             if (slot < SLOTS) {
                 uint32_t resume = target + BANKS * BANK_CYCLES;
                 int32_t spare = (int32_t)(resume - now());

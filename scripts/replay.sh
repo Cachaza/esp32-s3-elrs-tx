@@ -24,6 +24,7 @@ for failed in bench1 tlm1 tlm2; do
     fi
 done
 python3 tests/check_validation.py
+python3 tests/check_cleanup.py
 for series in gains repeat; do
     python3 scripts/analyze.py --quarantine --manifest "$logs/validation/binaries.sha256" \
         "$logs/validation/$series/"*.log
@@ -32,3 +33,8 @@ python3 scripts/analyze.py --manifest "$logs/validation/instrumented.sha256" \
     "$logs/validation/final.log" "$logs/validation/confirm/"*.log
 python3 scripts/analyze.py --manifest "$logs/validation/guard.sha256" "$logs/validation/guard/"*.log
 python3 scripts/startup_report.py --manifest "$logs/startup/firmware.sha256" "$logs/startup/pairs"
+for series in control runs simd; do
+    python3 scripts/maintenance_report.py --manifest "$logs/maintenance/$series.sha256" "$logs/maintenance/$series"
+done
+python3 scripts/maintenance_report.py --cold --manifest "$logs/maintenance/cold.sha256" "$logs/maintenance/cold"
+python3 scripts/maintenance_report.py --manifest "$logs/maintenance/simd.sha256" "$logs/maintenance/tx-reset"

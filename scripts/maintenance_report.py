@@ -36,7 +36,12 @@ def report(directory, manifest, cold=False):
         r=analyze(path,manifest)
         require(path.name==f'{i:03d}.log' and r['extra']==0 and r['recal_us'] is not None,
                 f'missing or out-of-order normal trial {path}')
-        d=diagnostics(path.read_text(),r)
+        text=path.read_text()
+        d=diagnostics(text,r)
+        spare=re.findall(r'^TX TURN min_spare_cycles=(-?\d+)$',text,re.M)
+        if spare:
+            ticks,=spare
+            r['spare']=int(ticks)/240
         if cold:
             require(d['prime']==(i%4 in (1,2)) and d['age']==-1 and
                     (d['primed']>0)==d['prime'],f'wrong reset or prime state {path}')
@@ -67,7 +72,9 @@ def report(directory, manifest, cold=False):
         for field in ('rx','reply','tries','errors','rc_after','rc_slots','battery','did','cal'):
             print(field,sum(r[field] for r in group),end=' ')
         print()
-        for field in ('took','filter','lead','gap','first','applied_ms','post_latency','update_spacing'):
+        print('matched sync ms',dict(Counter(r['matched_sync_ms'] for r in group)))
+        extra=('spare',) if any('spare' in r for r in group) else ()
+        for field in ('took','filter','lead','gap','first','applied_ms','post_latency','update_spacing')+extra:
             values=[v for r in group for v in (r[field] if isinstance(r[field],list) else [r[field]])
                     if v is not None]
             if values:

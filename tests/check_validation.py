@@ -11,6 +11,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from analyze import analyze, first_update, overlaps
 from bench4 import shutdown, validate
 from check_log import check
+from maintenance_report import report
 
 logs = Path(__file__).resolve().parents[1]/'docs/evidence'
 
@@ -42,8 +43,33 @@ class Validation(unittest.TestCase):
                     check(p,'fixture')
 
     def test_archive(self):
-        for base in (logs/'validation',logs/'startup'):
+        for base in (logs/'validation',logs/'startup',logs/'maintenance'):
             self.check_archive(base)
+
+    def test_maintenance(self):
+        base=logs/'maintenance'
+        with redirect_stdout(StringIO()):
+            runs=report(base/'runs',base/'runs.sha256')
+            cold=report(base/'cold',base/'cold.sha256',cold=True)
+            simd=report(base/'simd',base/'simd.sha256')
+            resets=report(base/'tx-reset',base/'simd.sha256')
+        self.assertEqual(len(runs),29)
+        self.assertEqual([i for i,r in enumerate(runs) if r['did']],[27])
+        self.assertEqual(runs[27]['took'],20339)
+        self.assertEqual(sum(r['cal'] for r in runs),0)
+        self.assertEqual(sum(r['check']=='pass' for r in runs),18)
+        self.assertEqual((runs[19]['rx'],runs[19]['applied_ms'],runs[19]['tries']),(199,None,0))
+        for prime,decoded,errors in [(False,140,16),(True,159,0)]:
+            group=[r for r in cold if r['prime']==prime]
+            self.assertEqual(tuple(sum(r[k] for r in group) for k in ('reply','tries','errors')),
+                             (decoded,160,errors))
+        self.assertEqual(len(simd),8)
+        self.assertEqual(len(resets),4)
+        self.assertTrue(all(0<r['filter']<=400 and r['spare']>0 for r in simd+resets))
+        self.assertEqual(sum(r['codes']['Q7'] for r in resets),1)
+        probe=(base/'mixcheck.log').read_text()
+        self.assertIn('MIXOK cases=2056 outputs=65792 pie=1',probe)
+        self.assertIn('elf='+(base/'simd.sha256').read_text().splitlines()[1].split()[0],probe)
 
     def check_archive(self,base):
         # Check the measured set, including failed runs, before reporting totals.

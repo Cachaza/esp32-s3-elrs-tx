@@ -18,7 +18,7 @@
 // i.e. 472 us before our slot. The two alignment symbols are at +966 us.
 // Retain 1.6 ms from +750 us: both aligners and >= 11 data symbols, plus
 // about 1.65 ms left for filtering and preparing the next uplink.
-// Measured profile filter maxima were ~0.82 ms in the gain sweep.
+// Measured profile filter maxima were ~0.82 ms scalar and ~0.14 ms S3 SIMD.
 enum { START_US = 750, SPAN_US = 1600, RATE = 16, COUNT = SPAN_US * RATE,
        REPLIES = 4*HOPS / TLM_DENOM };
 _Alignas(16) static iq16_t iq[COUNT/CHANNEL_DECIMATION];
