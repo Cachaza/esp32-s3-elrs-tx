@@ -1,34 +1,52 @@
-# Native ESP32-S3 ExpressLRS bench transmitter
+# ExpressLRS transmitter for the ESP32-S3
 
-Two ESP32-S3 N16R8 boards exchanged frequency-hopping 2.4 GHz ExpressLRS packets through their internal radios. The transmitter generates I/Q locally. A second S3 decoded 3.x and 4.x uplinks in separate experiments and returned 4.x link statistics and demo sensor data. The Mac starts each run and collects logs. It does not stream RF samples.
+I'm building an ExpressLRS transmitter for my FlySky FS-i6 using the ESP32-S3's built-in 2.4 GHz radio. So far I've got it sending simulated stick movements at 250 Hz to a second ESP32-S3 and receiving telemetry back. Neither board needs an SX1280.
 
-**Bench only. Keep both boards isolated and free of actuators.** Neither a stock receiver nor the physical FS-i6 was connected. The tests do not establish operating range, safe failsafe behavior, spectral compliance, continuous reliability or suitability for flight.
+A while ago I flashed my FlySky with [Grin FlySky](https://github.com/sergegrin/grin_fly_sky) and used a Raspberry Pi Pico to connect it to my Mac as a USB joystick. Now I'd quite like to get a tiny whoop and use the same radio to fly it.
 
-- [Measured results and experiments](docs/results.md) · [Raw logs](docs/evidence/) · [Prior research](docs/radio-research.md)
-- [Grin FlySky connection and verification](docs/handset.md) · [Pinned sources](sources.lock)
-- [Protocol](main/link.c) · [I/Q waveform](main/wave.c) · [Radio scheduling](main/app.c) · [CRSF](main/handset.c) · [Telemetry](main/telemetry.c)
+ExpressLRS seems to be pretty much the standard in FPV nowadays and Grin FlySky already supports CRSF, so all I had to do was buy an external module.
 
-## What we measured
+The thing is, I'm cheap. I also had two ESP32-S3s lying around.
 
-In two 3.84-second 4.x runs the receiver validated **1,662 of 1,800 uplinks** including acquisition. The transmitter decoded **78 of 80 attempted replies** across 120 scheduled receive windows. All four reconstructed battery messages contained demo data. The 3.x logger captured 615 packets over two runs. Every logged payload matched the expected bytes, but acquisition took up to 2.56 seconds and the logger sampled alternating slots. See the [test conditions and failures](docs/results.md) before interpreting these numbers.
+I'd seen people using an ESP32 as an [ExpressLRS receiver](https://github.com/HoarderSam/ChiplessLRS). Then I came across [villimikko's receiver](https://github.com/villimikko/esp32-s3-elrs-receiver), which can even send telemetry back. If one ESP32 could do that, could I use the other one to send the stick movements in the first place?
 
-## Who built this
+I used Codex and Claude to put this together.
 
-[@Cachaza](https://github.com/Cachaza) proposed the project, connected the boards and provided the isolated bench. **OpenAI Codex** wrote the firmware and test tools, ran the builds, flashing and measurements, and prepared the documentation. **Anthropic Claude** researched prior work and independently reviewed the implementation. Claude caught a GPIO routing error that prevented handset replies. Codex reproduced it on the board, corrected it and verified both polarities. The physical handset remains untested.
+## What I got back
 
-This independent experiment builds on [other developers’ radio and protocol work](THIRD_PARTY.md). It is unaffiliated with the ExpressLRS project.
+I plugged both boards into my Mac. The FlySky is still sitting on my desk, so for now the first ESP32 simulates me moving a stick all the way to one side and back again. It generates the waveform on the chip and sends it over the air. The Mac just starts the test and collects the logs.
 
-## What works
+On the second ESP32 I could see [channel 1 go from 988 µs to 2012 µs and back to 988 µs](docs/evidence/fixture4.log#L8-L10). The other sticks stayed put.
 
-The firmware implements Wide, eight-byte packets, 250 Hz LoRa, SF6, 812.5 kHz bandwidth and long-interleaved 4/8 coding. It targets [ExpressLRS 3.6.4](https://github.com/ExpressLRS/ExpressLRS/tree/b61c9e24305b2f80046a5e0b3c4edf56c4f059a3) and [the pinned 4.x tree](https://github.com/ExpressLRS/ExpressLRS/tree/ae3e588bd24490777c651413b37b9572468883c5). Both transmit sticks and switches with UID-based hopping. Version 4 also supports 1:16 telemetry, fragment acknowledgments and CRSF reassembly.
+The bit I quite like is that I also got a battery reading back. Apparently I have 77% battery left on a drone I haven't bought yet. I used [sample data from the receiver](docs/evidence/fixture4.log#L12) to check that the transmitter could put the telemetry message back together.
 
-Each command runs at most one 240-hop sequence. Four 4 ms slots per hop give 960 slots over 3.84 seconds. Sync visits occur every 80 hops. Telemetry replaces 60 slots with receive windows. The firmware limits driver gain to its lowest step, forces CH3 and CH5 low and stops live input after one hop dwell (16 ms) without valid RC. These channel choices assume the usual throttle and arm mapping. They cannot protect an arbitrary model. Link setup takes additional time.
+**This is an experimental bench build. Each run lasts just 3.84 seconds.** I haven't connected the FlySky or tried a commercial receiver yet. I still need to check range, failsafe behavior, spectral compliance and how reliably it runs for longer periods. Keep the boards isolated, with no vehicle or actuators connected. Don't fly with this.
 
-There is no continuous mode, on-air binding wizard, model match, handset configuration menu, dynamic power, listen-before-talk or 3.x return telemetry. It parses 16 CRSF channels. Wide sends four proportional sticks, an arm bit and rotating auxiliary values through CH12. The prototype reserves the power field as zero. It does not implement a full ExpressLRS module.
+## What I measured
 
-## Reproduce locally
+Both boards are ESP32-S3 N16R8s. I tried two different receiver projects on the second board.
 
-Tested on Apple Silicon macOS with Git, Xcode command line tools, Bash and uv. Run from this directory. The scripts fetch exact commits, install Python 3.12 tools in the project and use ESP-IDF 6.1.1 under `.local/idf`. Allow several GB for IDF, submodules and builds. Startup checks reject changed tracked upstream sources. The receiver builds patch copies under `.local`. Run `scripts/fetch.sh --references` only if you also want the survey repositories and PCB files.
+- **ExpressLRS 4.x with [villimikko's receiver](https://github.com/villimikko/esp32-s3-elrs-receiver)**. Across [two runs](docs/results.md#final-firmware), the receiver decoded 1,662 of 1,800 uplink packets, including the time it took to sync. It tried to reply in 80 of the 120 telemetry slots. The transmitter decoded 78 of those replies and put together four complete battery messages.
+- **ExpressLRS 3.x with [ChiplessLRS](https://github.com/HoarderSam/ChiplessLRS)**. I got 615 packets across two runs. Every byte matched what I expected. The logger sampled alternating slots and took up to 2.56 seconds to sync, so I can't tell you the packet loss from those numbers. I only tested telemetry on 4.x.
+
+I've included the [raw logs](docs/evidence/), [test conditions and results](docs/results.md) and [notes on the radio projects I looked at](docs/radio-research.md). You can check the captures yourself with `scripts/replay.sh` without plugging in a board.
+
+## Which ExpressLRS settings work?
+
+So far I've only tried one mode. For both [ExpressLRS 3.6.4](https://github.com/ExpressLRS/ExpressLRS/tree/b61c9e24305b2f80046a5e0b3c4edf56c4f059a3) and [the 4.x revision I tested](https://github.com/ExpressLRS/ExpressLRS/tree/ae3e588bd24490777c651413b37b9572468883c5) I used Wide switch mode, eight-byte packets and UID-based frequency hopping. The LoRa settings are 250 Hz, SF6, 812.5 kHz bandwidth and long-interleaved 4/8 coding.
+
+- **Controls.** The CRSF parser reads 16 channels. Wide sends four proportional sticks, an arm bit and rotating auxiliary values through CH12. The transmit power field stays at zero.
+- **Telemetry.** On 4.x the transmitter listens every 16th slot, acknowledges fragments and reassembles CRSF messages. There's no return telemetry on 3.x.
+- **Timing.** Each command runs at most one sequence of 240 hops. With four slots per hop and 4 ms per slot, that's 960 slots in 3.84 seconds. The radio visits the sync frequency every 80 hops. With telemetry enabled, 60 slots are set aside for replies. Setup takes a little longer.
+- **Bench limits.** The driver uses its lowest gain setting. The firmware forces CH3 and CH5 low and cuts off live transmission after 16 ms without valid RC input. That's one hop. Those channels assume the usual throttle and arm mapping. Check your own mapping before connecting anything.
+
+There's no continuous mode, on-air binding wizard, model match, handset configuration menu, dynamic power or listen-before-talk. If you're interested in the FlySky side, I've written down [what I still need to check before wiring it up](docs/handset.md).
+
+## Trying it yourself
+
+I used an Apple Silicon Mac with Git, the Xcode command line tools, Bash and uv. The scripts fetch [these exact revisions](sources.lock), install Python 3.12 tools in the project and set up ESP-IDF 6.1.1 under `.local/idf`. Allow several GB for IDF, submodules and builds. The scripts check for changes to tracked upstream files and patch separate copies of the receiver code under `.local`. Run `scripts/fetch.sh --references` only if you also want the survey repositories and PCB files.
+
+### Run the tests and build the firmware
 
 ```sh
 git clone https://github.com/Cachaza/esp32-s3-elrs-tx.git
@@ -46,7 +64,9 @@ scripts/package.sh
 
 The optional packaging step creates four local archives under `build-images/`. Each contains the verified component layout and `flash_args`. Extract each in its own directory. Keep the components separate to avoid overwriting intervening flash sectors.
 
-The TX board used its USB-to-UART bridge at 115200 baud. For a TX board connected through the S3 USB Serial/JTAG port use `dry` or `rf` instead of `bridge-dry` or `bridge-rf`. Both capture firmwares use native USB. Check which physical board owns each port before flashing. Back up existing contents first. The following commands overwrite the bootloader, partition table and app. They assume an unsecured S3 board. Do not erase all flash.
+### Flash the transmitter with RF disabled
+
+I used the USB-to-UART bridge on the TX board at 115200 baud. For a TX board connected through the S3 USB Serial/JTAG port use `dry` or `rf` instead of `bridge-dry` or `bridge-rf`. Both receiver builds use native USB. Check which physical board owns each port before flashing. Back up existing contents first. The following commands overwrite the bootloader, partition table and app. They assume an unsecured S3 board. Do not erase all flash.
 
 ```sh
 # Substitute the two current paths from the port listing
@@ -57,7 +77,7 @@ RX=/dev/cu.YOUR_NATIVE_USB
 .venv/bin/python scripts/board_test.py "$TX" --gpio17-disconnected
 ```
 
-The bridge had read errors at 921600 and 460800 baud. 230400 worked for the required region. Native USB used 460800. The dry target omits the radio driver. Its optional pad test drives a disconnected pin. Omit the flag if anything is wired to it. Run the host tests first to generate the expected bank hashes.
+I got read errors on the bridge at 921600 and 460800 baud, so I used 230400 for flashing and 460800 on native USB. The dry target omits the radio driver. Its optional pad test drives a disconnected pin. Omit the flag if anything is wired to it. Run the host tests first to generate the expected bank hashes.
 
 ### Controlled RF
 
@@ -97,17 +117,33 @@ Use LF-terminated ASCII at 115200 baud on the TX console. Send one command and w
 
 Replace 4 with 3 only for DRY, DROP, UART, SHIELDED TEST or SHIELDED UART. The RF commands are absent in dry builds. `rc=-61` means missing or stale input. `rc=-62` indicates a timing failure. Inspect the result code even when `misses=0`, which only describes refill checks.
 
-## Implementation and credits
+## How it works and what I built on
 
-[NoModem](https://github.com/jonathanmuller/NoModem) supplies the S3 radio driver and timing primitives. CMake expands the PLL cache in a generated copy from four entries to 84 for 80 uplink frequencies plus four extra local oscillator settings for the 4 MHz receive offset. Three fixed 64 KiB banks rotate as nine playback segments. The waveform spans 133120 sample times at 40 MS/s, or 3328 µs per packet. Each 84-cycle bank transition skips 14 samples while preserving the waveform timeline. Tables use 200-count amplitude following [esp32-sdr-trx](https://github.com/jochenhammes/esp32-sdr-trx/tree/6de35a5138c8f6d7bf6af2b6c8dd0c99342e72f0). Gain and amplitude have no calibrated mapping to power here.
+If you want to poke around the code, I'd start with the [packet encoder](main/link.c), [waveform generator](main/wave.c) and [radio scheduler](main/app.c). The [CRSF interface](main/handset.c) and [telemetry decoder](main/telemetry.c) are separate.
 
-The radio task runs on one core. The other processes UART and delayed telemetry decoding. A 1.6 ms capture beginning 750 µs into the reply slot samples at 16 MS/s. A quarter-rate mixer and four-tap sum reduce it to 2 MS/s. The short filter trades adjacent-channel rejection for processing time. [c3-elrs-rx](https://github.com/misaelzapata/c3-elrs-rx) provides LoRa tracking. [a2chub's C5 TX](https://github.com/a2chub/elrs-sdr-tx-esp32c5) contributes OTA4 telemetry and reference encoding. The RF scheduler and waveform generation here run on the S3.
+### Fitting a packet into the S3
 
-[ChiplessLRS](https://github.com/HoarderSam/ChiplessLRS) supplies the 3.x logger and blind decoder. [villimikko's S3 receiver](https://github.com/villimikko/esp32-s3-elrs-receiver) supplies the 4.x fixture and reference symbols. [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) was a receive reference. [ExpressLRS-Hardware](https://github.com/ExpressLRS/ExpressLRS-Hardware) supplies reference PCB designs. This standalone [ESP-IDF](https://github.com/espressif/esp-idf) project uses private PHY functions tied to the pinned revision. Leave Wi-Fi, Bluetooth and PSRAM off on TX.
+At 250 Hz I have 4 ms per slot. One packet takes up 3.328 ms of that, or 133,120 samples at 40 MS/s. Each I/Q pair takes four bytes, so I can't fit the whole thing into the three 64 KiB playback banks at once, so the S3 plays it in nine pieces. While one bank is playing, the firmware refills another. Each bank switch takes 84 CPU cycles. The generator skips the corresponding 14 samples so the rest of the packet stays on time.
 
-## Contributing
+I used [NoModem](https://github.com/jonathanmuller/NoModem) for the radio driver and timing. The build makes a copy of the driver and expands its PLL cache from 4 entries to 84. That's 80 uplink frequencies plus four extra settings for the 4 MHz receive offset. I used the same amplitude of 200 counts as [esp32-sdr-trx](https://github.com/jochenhammes/esp32-sdr-trx/tree/6de35a5138c8f6d7bf6af2b6c8dd0c99342e72f0). I haven't measured how that translates to output power.
 
-The most useful replication is an isolated test with a stock SX1280 receiver. Please report the board revision, firmware version, rate, telemetry ratio, isolation method, acquisition time and packet counts. Include failed runs. Remove real binding phrases, device identifiers, private paths and unrelated serial output from any shared logs. Keep vehicle and actuator connections off the bench.
+### Listening for the reply
+
+One core handles the radio. The other reads the UART and decodes telemetry after capture. The S3 starts recording 750 µs into a reply slot and takes 1.6 ms of samples at 16 MS/s. A quarter-rate mixer and a four-tap sum bring that down to 2 MS/s. The short filter saves processing time at the expense of adjacent-channel rejection.
+
+I used [c3-elrs-rx](https://github.com/misaelzapata/c3-elrs-rx) for LoRa tracking and [a2chub's C5 transmitter](https://github.com/a2chub/elrs-sdr-tx-esp32c5) for OTA4 telemetry and reference encoding. [ChiplessLRS](https://github.com/HoarderSam/ChiplessLRS) provided the 3.x logger and blind decoder, and [villimikko's S3 receiver](https://github.com/villimikko/esp32-s3-elrs-receiver) provided the 4.x test firmware and reference symbols. I also used [ESP-SDR](https://github.com/ESPARGOS/esp-sdr) and the PCB designs in [ExpressLRS-Hardware](https://github.com/ExpressLRS/ExpressLRS-Hardware) as references.
+
+The transmitter uses private PHY functions in the pinned version of [ESP-IDF](https://github.com/espressif/esp-idf). Leave Wi-Fi, Bluetooth and PSRAM off on the transmitter.
+
+This is an independent project. I'm not affiliated with ExpressLRS. I've listed the [upstream projects and their licenses](THIRD_PARTY.md) separately.
+
+## What's next
+
+I'll probably end up buying the module anyway. I'd like to see those numbers change when I actually move the stick on my FlySky. I also want to try the transmitter with a commercial ExpressLRS receiver, possibly the one in a tiny whoop.
+
+If you've got an ESP32-S3 and a spare 2.4 GHz SX1280 receiver, I'd love to hear whether you can get them talking. Feedback and PRs are more than welcome.
+
+If you try it, please include the board revision, receiver firmware version, packet rate, telemetry ratio, how you isolated the setup, how long it took to sync and the packet counts. I'm just as interested in the runs where it didn't work. Please remove binding phrases, device identifiers, private paths and unrelated serial output before sharing logs.
 
 ## License
 
