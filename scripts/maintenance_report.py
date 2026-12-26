@@ -9,7 +9,7 @@ from bench4 import validate
 
 
 def diagnostics(text, run):
-    prep, = re.findall(r'^RX TRACE (PREP|PRIME|PRIORITY) (TXS .+)$',text,re.M)
+    prep, = re.findall(r'^RX TRACE (PREP|PRIME|PRIORITY|SEEK) (TXS .+)$',text,re.M)
     mode, reply = prep
     # The first probes preceded stale-table reporting and optional priming.
     if ' primed=' not in reply:
@@ -26,7 +26,7 @@ def diagnostics(text, run):
             'reply status counters')
     cal = int(summary.split()[1].split('=')[1])
     require(not run['recal_us'] or cal,'missing recorded calibration')
-    return dict(**fields,prime=mode!='PREP',priority=mode=='PRIORITY',codes=Counter(codes),cal=cal)
+    return dict(**fields,prime=mode!='PREP',priority=mode=='PRIORITY',seek=mode=='SEEK',codes=Counter(codes),cal=cal)
 
 
 def report(directory, manifest, cold=False):

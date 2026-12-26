@@ -21,9 +21,11 @@ def validate(cmd, reply):
         valid = re.fullmatch(r'TXS elf=[0-9a-f]{64}', reply)
     elif cmd == 'TRACE INFO':
         valid = re.fullmatch(r'TXS first=\d+ applied=\d+ sync=\d+ recal=\d+ end=\d+',reply)
+    elif cmd == 'TRACE SEARCH':
+        valid = re.fullmatch(r'TXS probes=\d+ triggers=\d+ locked=[01]',reply)
     elif cmd == 'TRACE ORDER':
         valid = re.fullmatch(r'TXS priority=[01] reordered=\d+',reply)
-    elif cmd in ('TRACE PREP','TRACE PRIME','TRACE PRIORITY'):
+    elif cmd in ('TRACE PREP','TRACE PRIME','TRACE PRIORITY','TRACE SEEK'):
         m = re.fullmatch(r'TXS at=(\d+) age=(-1|\d+) did=([01]) took=(\d+) count=(\d+) primed=(\d+) stale=([01])',reply)
         valid = (m and int(m[3]) == (m[7]=="1" or int(m[2]) >= 294_000_000)
                  and int(m[6]) <= (0 if cmd=='TRACE PREP' else 60))
@@ -92,6 +94,7 @@ def dump_trace(rx, ask, args):
     ask('TRACE STATE')
     if args.startup: ask('TRACE INFO')
     if args.maintenance: ask('TRACE REPLIES')
+    if getattr(args,'seek',False): ask('TRACE SEARCH')
     if getattr(args,'probe_order',None):
         order=ask('TRACE ORDER')
         expected=int(args.probe_order=='priority')
@@ -114,6 +117,7 @@ def main():
                         help='check the RX calibration deadline before a trace fixture')
     parser.add_argument('--phase-limit',type=int,choices=(8,80),
                         help='unlocked timing miss limit for a prepared comparison')
+    parser.add_argument('--seek',action='store_true',help='requires the separate --seek RX build')
     parser.add_argument('--probe-order',choices=('normal','priority'))
     parser.add_argument('--prime',action='store_true',help='also cache missing RX reply tuning codes')
     parser.add_argument('--rx-gain',type=int,choices=range(64),metavar='0..63',
@@ -122,6 +126,8 @@ def main():
     args = parser.parse_args()
     if args.phase_limit and not args.maintenance:
         parser.error('--phase-limit requires --maintenance')
+    if args.seek and (not args.prime or args.probe_order or args.startup not in (None,'normal')):
+        parser.error('--seek requires --prime with normal TX and default probe order')
     if args.probe_order and not args.prime:
         parser.error('--probe-order requires --prime')
     if args.prime and not args.maintenance:
@@ -172,7 +178,9 @@ def main():
                 ask('TRACE INFO')
             if args.maintenance:
                 prepared = time.monotonic()
-                if args.probe_order=='priority':
+                if args.seek:
+                    ask('TRACE SEEK')
+                elif args.probe_order=='priority':
                     ask('TRACE PRIORITY')
                 else:
                     ask('TRACE PRIME' if args.prime else 'TRACE PREP')

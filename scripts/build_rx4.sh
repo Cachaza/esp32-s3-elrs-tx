@@ -14,9 +14,6 @@ mkdir -p ".local/$variant"
 cp -R upstream/esp32-s3-elrs-receiver/firmware/. ".local/$variant/"
 cd ".local/$variant"
 # Fixed public test UID and rate. Never load a persisted auto-TX or servo configuration.
-sed -i.bak -e 's/out_load(); ser_start(); bind_run=bind_wanted();/(void)out_load; (void)ser_start; (void)bind_wanted; bind_run=false;/' \
-  -e 's/else if (!elrs_uid_load(u)) return;/else memcpy(u, (uint8_t[]){0,0,0x12,0x34,0x56,0x79}, 6);/' \
-  -e 's/model_load(); if (bind_run) rate_force=21;/(void)model_load; rate_force=27;/' main/targets/esp32/command.h
 if [[ $variant == rx4-trace ]]; then
     python3 ../../scripts/rx_trace.py
 elif [[ $variant == rx4-seek ]]; then

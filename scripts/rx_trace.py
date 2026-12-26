@@ -15,6 +15,14 @@ def insert(name, marker, code):
     replace(name, marker, code + marker)
 
 
+# Fixed UID and rate. Never load a persisted output or binding configuration.
+replace("command.h", "out_load(); ser_start(); bind_run=bind_wanted();",
+        "(void)out_load; (void)ser_start; (void)bind_wanted; bind_run=false;")
+replace("command.h", "else if (!elrs_uid_load(u)) return;",
+        "else memcpy(u, (uint8_t[]){0,0,0x12,0x34,0x56,0x79}, 6);")
+replace("command.h", "model_load(); if (bind_run) rate_force=21;",
+        "(void)model_load; rate_force=27;")
+
 # Keep TXSERCH? (read-only channel snapshots), but disable the configuration
 # and test commands even with no saved settings. Never enable pin outputs.
 insert("clean_cmd.h", '    if (!strncmp(l,"TXOUT",5) && out_command(l)) return;', """

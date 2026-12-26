@@ -20,6 +20,8 @@ experiment.add_argument('--compare-prime',action='store_true',
 parser.add_argument('--prime',action='store_true')
 experiment.add_argument('--compare-phase',action='store_true',
                         help='compare 8 and 80 misses before dropping initial timing')
+experiment.add_argument('--compare-seek',action='store_true',
+                        help='compare ordinary and sync-only search with a --seek RX')
 experiment.add_argument('--compare-priority',action='store_true',
                         help='compare reference-hop order with limit 80 and normal syncs')
 experiment.add_argument('--compare-reset',action='store_true',
@@ -34,7 +36,7 @@ args = parser.parse_args()
 if args.prime and not args.maintenance:
     parser.error('--prime requires --maintenance')
 band = args.compare_band or args.compare_combined
-phase = args.compare_phase or args.compare_reset or args.compare_priority
+phase = args.compare_phase or args.compare_reset or args.compare_priority or args.compare_seek
 reset = args.compare_prime or args.compare_reset
 prepared = args.maintenance or args.compare_prime or band or phase
 if (args.compare_startup or args.compare_prime or band or phase) and (len(args.gains)%4 or len(set(args.gains))!=1):
@@ -49,7 +51,7 @@ for index, gain in enumerate(args.gains):
     alternate = index%4 in (1,2)
     if band:
         startup = 'band' if alternate else 'normal'
-    limit = 80 if args.compare_combined or args.compare_priority or alternate else 8
+    limit = 80 if args.compare_combined or args.compare_priority or (alternate and not args.compare_seek) else 8
     prime = band or phase or args.prime or (args.compare_prime and alternate)
     if reset:
         subprocess.run([sys.executable,'-m','esptool','--chip','esp32s3','-p',args.rx,'run'],
@@ -61,6 +63,7 @@ for index, gain in enumerate(args.gains):
         '--stop-c',str(args.stop_c),'--rx-gain',str(gain),'--log',str(log)]
         + (['--startup',startup] if startup else [])
         + (['--maintenance'] if prepared else [])
+        + (['--seek'] if args.compare_seek and alternate else [])
         + (['--probe-order','priority' if alternate else 'normal'] if args.compare_priority else [])
         + (['--prime'] if prime else [])
         + (['--phase-limit',str(limit)] if phase or args.compare_combined else []),

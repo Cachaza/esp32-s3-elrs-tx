@@ -30,6 +30,21 @@ def geometry():
           'above 80',sum(v>80 for v in gaps),'extra syncs',min(extras),median(extras),max(extras))
 
 
+def search_diagnostics(text,run,expected):
+    rows=re.findall(r'^RX TRACE SEARCH (.+)$',text,re.M)
+    if not expected:
+        require(not rows,'unexpected search counters')
+        return
+    require(len(rows)==1,'missing or duplicate search counters')
+    match=re.fullmatch(r'TXS probes=(\d+) triggers=(\d+) locked=([01])',rows[0])
+    require(match,'malformed search counters')
+    probes,triggers,locked=map(int,match.groups())
+    require(probes>0 and locked<=triggers<=probes,'inconsistent search counters')
+    if locked:
+        require(run['synclocks']>0,'stream lock without a full sync')
+    run.update(probes=probes,triggers=triggers,stream_locks=locked)
+
+
 def compare(directory, manifest, experiment='band'):
     paths=sorted(directory.glob('*.log'))
     require(paths and len(paths)%4==0,'expected complete ABBA blocks')
@@ -44,7 +59,7 @@ def compare(directory, manifest, experiment='band'):
         if anomaly:
             require(r['unmapped']==4,'unexpected quarantined count')
         arm=i%4 in (1,2)
-        extra={'band':2,'phase':0,'combined':3,'revised':3,'reset':0,'priority':0}[experiment] if arm else 0
+        extra={'band':2,'phase':0,'combined':3,'revised':3,'reset':0,'priority':0,'seek':0,'seek-reset':0}[experiment] if arm else 0
         require(path.name==f'{i:03d}.log' and r['extra']==extra
                 and r['recal_us'] is not None, f'unexpected schedule or order {path}')
         phase=[l for l in text.splitlines() if l.startswith('RX TXACQ ')]
@@ -66,12 +81,15 @@ def compare(directory, manifest, experiment='band'):
                 require(r[field]>=0,f'counter reset {path}')
         d=diagnostics(text,r)
         require(d['priority']==(experiment=='priority' and arm),'unexpected probe mode')
+        expect_seek=experiment in ('seek','seek-reset') and arm
+        require(d['seek']==expect_seek,'unexpected search mode')
+        search_diagnostics(text,r,expect_seek)
         if experiment=='priority':
             order,=re.findall(r'^RX TRACE ORDER (TXS .+)$',text,re.M)
             require(re.fullmatch(rf'TXS priority={int(arm)} reordered=\d+',order),'probe order')
             r['reordered']=int(order.split('reordered=')[1])
             require(arm or not r['reordered'],'reordered control')
-        if experiment=='reset':
+        if experiment in ('reset','seek-reset'):
             timing_ok=d['age']==-1 and d['primed']>0
         else:
             timing_ok=not results or (d['age']>=0 and d['at']>results[-1]['at'])
@@ -93,6 +111,7 @@ def compare(directory, manifest, experiment='band'):
             if values:
                 print(key,'observed min/median/max',*(round(v,2) for v in (min(values),median(values),max(values))))
         keys=['rx','rc_after','rc_slots','reply','tries','windows','before_plan','errors','battery','cal']
+        if 'probes' in group[0]: keys.extend(('probes','triggers','stream_locks'))
         if 'reordered' in group[0]: keys.append('reordered')
         if 'sfd' in group[0]:
             keys.extend(('sfd','resets','synclocks','inphase','payload'))
@@ -110,7 +129,7 @@ if __name__=='__main__':
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('directory',type=Path)
     parser.add_argument('--manifest',type=Path,required=True)
-    parser.add_argument('--experiment',choices=('band','phase','combined','revised','reset','priority'),default='band')
+    parser.add_argument('--experiment',choices=('band','phase','combined','revised','reset','priority','seek','seek-reset'),default='band')
     args=parser.parse_args()
     geometry()
     compare(args.directory,args.manifest,args.experiment)
