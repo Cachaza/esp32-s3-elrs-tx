@@ -4,6 +4,8 @@ Two ESP32-S3 N16R8 development boards, revision 0.2, with internal radios only. 
 
 ## Final firmware
 
+This section records the original demo. See the [subsequent validation](validation.md) for all 60 repeat trials, including the failed snapshots and gain-dependent telemetry. The original two runs gave 78/80 replies. A later four-run sweep at that same receive index gave 79/160. The new timing traces cover only CRC-accepted packets while the receiver tracker considered itself locked. Post-acquisition counts and gaps start at the first mapped packet. They omit the initial search.
+
 Each run generated 768 synthetic CRSF records at 200 Hz, including deliberately high CH3 and CH5. The onboard UART loopback fed the same parser as live input. The second board reported CH1 at 988 → 2012 → 988 µs, CH3 at 988 µs, CH5 at 1000 µs and armed=0 at all three sample times in both runs. These are decoded channel units. Servo outputs were disabled.
 
 | Observed | [First run](evidence/fixture3.log) | [Repeat](evidence/fixture4.log) |

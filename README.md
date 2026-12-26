@@ -6,9 +6,9 @@ The ESP32-S3 generates the LoRa waveform on board, follows the ExpressLRS hoppin
 
 [![ExpressLRS 4.x bench test. The receiver decoded channel 1 at 988, 2012 and 988 µs. The transmitter received link statistics and a simulated 8.4 V, 77% battery reading.](docs/link.svg)](docs/evidence/fixture4.log#L8-L15)
 
-[Build and flash](docs/bench.md) · [Test results](docs/results.md) · [Raw logs](docs/evidence/) · [Handset interface](docs/handset.md)
+[Build and flash](docs/bench.md) · [Validation](docs/validation.md) · [Original demo](docs/results.md) · [Raw logs](docs/evidence/) · [Handset interface](docs/handset.md)
 
-## What works
+## Original demo
 
 I tested two ESP32-S3 N16R8 boards at **250 Hz** in **Wide** mode. One sent simulated stick and switch inputs. The other ran each of the receiver builds below.
 
@@ -19,7 +19,13 @@ I tested two ESP32-S3 N16R8 boards at **250 Hz** in **Wide** mode. One sent simu
 
 The [two 4.x runs](docs/results.md#final-firmware) include initial sync. The receiver attempted 80 replies across 120 telemetry slots. The 3.x logger sampled alternating slots, so its capture count can't be used to calculate packet loss.
 
-> **Bench prototype.** Each run sends at most one 3.84-second hop sequence. A physical handset and a stock ExpressLRS receiver still need testing. Range, continuous operation, failsafe behavior and RF emissions are unverified. Keep RF tests isolated and disconnect all actuators. Do not fly with this firmware.
+## Repeatability
+
+I ran [60 more 4.x bursts](docs/validation.md) at a lower telemetry receive gain. The S3 receiver reported its first sync at 1.28 s in 57 runs and 2.56 s in three. The transmitter decoded 2,331 of 2,340 attempted replies across 3,600 scheduled windows. The original gain gave only 79 of 160 in a separate sweep. This depends on the setup.
+
+The [upstream comparison](docs/upstream.md) checks packet bytes, hopping and telemetry against ExpressLRS source. The [bench tests](docs/validation.md) check timing, missed packets, channel freshness and software timeouts. The [HW-237 notes](docs/hw-237.md) cover the limits of reusing an nRF24 amplifier.
+
+> **Bench prototype.** Each run sends at most one 3.84-second hop sequence. A physical handset and a stock ExpressLRS receiver still need testing. Range, continuous operation, vehicle failsafe behavior and RF emissions are unverified. Keep RF tests isolated and disconnect all actuators. Do not fly with this firmware.
 
 ## Quick start
 

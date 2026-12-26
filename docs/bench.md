@@ -77,7 +77,34 @@ To repeat the 3.x test, replace only the RX image and wait for native USB to ret
 .venv/bin/python scripts/bench.py --tx "$TX" --rx "$RX" --shielded-no-actuators --log .local/new3.log
 ```
 
-### Console
+### Instrumented validation
+
+The [results and measurement definitions](validation.md) distinguish the original firmware, the gain campaign and the final instrumented builds. The final TX uses a serial bridge. Trace mode builds the receiver in its own directory. The regular RX image stays separate. Use the same isolation and disconnected GPIO17 as above.
+
+```sh
+scripts/fetch.sh --references
+scripts/upstream_test.sh --self-check
+scripts/build.sh profile
+scripts/build_rx4.sh --trace
+(cd build-rx4-trace && ../.venv/bin/esptool --chip esp32s3 -p "$RX" -b 460800 write-flash @flash_args)
+(cd build-profile && ../.venv/bin/esptool --chip esp32s3 -p "$TX" -b 230400 write-flash @flash_args)
+shasum -a 256 build-profile/s3link.{bin,elf} build-rx4-trace/esp_sdr.{bin,elf} > .local/images.sha256
+.venv/bin/python scripts/bench4.py --tx "$TX" --rx "$RX" --shielded-no-actuators --fixture --trace --stop-c 60 --rx-gain 16 --log .local/single.log
+python3 scripts/analyze.py --manifest .local/images.sha256 .local/single.log
+```
+
+The profile fixture changes CH1 at 1.92 s and 3.20 s, halfway between successive sync opportunities. Samples at 1.60, 2.56 and 3.52 s plus the measured 330 ms setup offset leave 320 ms or more on either side of each transition. The receiver reports its channel update count and age immediately before each snapshot. Each must advance and stay within the same 16 ms freshness budget used for TX input. The output timer uses the pinned receiver's 5 ms period, with no configured outputs. Allow two ticks beyond the default 500 ms timeout for timer phase and scheduling. Reset both boards after any interrupted command or uncertain shutdown.
+
+```sh
+.venv/bin/python scripts/series.py --tx "$TX" --rx "$RX" --shielded-no-actuators --stop-c 60 --out .local/confirm --gains 16 32 32 16 32 16 16 32
+python3 scripts/analyze.py --manifest .local/images.sha256 .local/confirm/*.log
+```
+
+This balances order and repeats each gain four times to match the sweep. The series adds at least one hop sequence of silence between runs. It records sample failures and stops on a command fault, missing shutdown confirmation or high die readings. The 60 °C stop was chosen as a local experimental guard 5 °C above the observed 55 °C RX reading. It is not a hardware rating. RX is checked before each run and both boards after each run. There is no continuous interlock.
+
+For the earlier schedule use commit `ce7ad64` with its original build paths (`profile` and `build_rx4.sh` without flags). The sweep used `--gains 63 48 32 16 48 16 63 32 32 63 16 48 16 32 48 63`. The repeats used `--gains $(python3 -c 'print("32 "*60)')`. That revision lacks the new update counter and timer. Run the current `scripts/replay.sh` for offline analysis of all archived series. For new evidence, keep the full logs, source commit, local diff, build directory hashes and exact instrument setup. Compare both ELF hashes in trace mode.
+
+## Console
 
 Use LF-terminated ASCII at 115200 baud on the TX console. Send one command and wait for its result. The public fixture UID suffix is `12345679` in lower-case hex. Use the last four bytes of your own six-byte ELRS UID for any other isolated receiver. Match its major version, Wide switch mode, 250 Hz and model match off. The included RX images use the fixture UID. A binding phrase is unnecessary for these tests.
 
@@ -93,6 +120,8 @@ Use LF-terminated ASCII at 115200 baud on the TX console. Send one command and w
 | `SHIELDED TLM 4 12345679` | Built-in controls with telemetry |
 | `SHIELDED FIXTURE 4 12345679` | UART simulator with telemetry |
 | `SHIELDED RADIO 4 12345679` | Live handset with telemetry, actively drives single-wire replies |
+
+`BUILD` prints the TX ELF hash. RF builds also report the telemetry receive index. Set it with `RXGAIN 16` (two decimal digits, 00 to 63). It persists until reset, defaults to 63 and leaves transmit power unchanged. Use the dry image for `BADCRC 4 12345679` and `LOSS 4 12345679`. These inject a stream of bad CRCs after one block and alternating bad records respectively.
 
 Replace 4 with 3 only for DRY, DROP, UART, SHIELDED TEST or SHIELDED UART. The RF commands are absent in dry builds. `rc=-61` means missing or stale input. `rc=-62` indicates a timing failure. Inspect the result code even when `misses=0`, which only describes refill checks.
 

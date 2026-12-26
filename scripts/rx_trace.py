@@ -1,5 +1,6 @@
 """Instrument only the disposable, pinned 4.x receiver build copy."""
 from pathlib import Path
+import sys
 
 
 def insert(name, marker, code):
@@ -9,6 +10,17 @@ def insert(name, marker, code):
         raise SystemExit(f"Unexpected {name} revision. Check sources.lock")
     file.write_text(original.replace(marker, code + marker))
 
+
+# Keep TXSERCH? (read-only channel snapshots), but disable the configuration
+# and test commands even with no saved settings. Never enable pin outputs.
+insert("clean_cmd.h", '    if (!strncmp(l,"TXOUT",5) && out_command(l)) return;', """
+    if (!strncmp(l,"TXOUT",5) || (!strncmp(l,"TXSER",5) && strcmp(l,"TXSERCH?"))) {
+        ELRS_REPLY("TXERR outputs disabled\\n");
+        return;
+    }
+""")
+if sys.argv[1:] == ["--guard-only"]:
+    sys.exit(0)
 
 insert("clean_cmd.h", "static void rate_store(void)", """
 #include "esp_app_desc.h"

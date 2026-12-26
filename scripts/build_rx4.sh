@@ -18,5 +18,7 @@ sed -i.bak -e 's/out_load(); ser_start(); bind_run=bind_wanted();/(void)out_load
   -e 's/model_load(); if (bind_run) rate_force=21;/(void)model_load; rate_force=27;/' main/targets/esp32/command.h
 if [[ $variant == rx4-trace ]]; then
     python3 ../../scripts/rx_trace.py
+else
+    python3 ../../scripts/rx_trace.py --guard-only
 fi
 idf.py -B "../../build-$variant" -DIDF_TARGET=esp32s3 build

@@ -77,10 +77,14 @@ static void reply_if_due(void) {
 static void reader(void *arg) {
     parser_t parser = {0};
     input_t in;
-    uint8_t bytes[RC_LEN];
+    uint8_t bytes[RC_MAX];
     for (;;) {
-        int n = uart_read_bytes(PORT,bytes,sizeof(bytes),1);
-        if (n > 0) byte_count += n;
+        // Wait for input, then drain without waiting for a full buffer.
+        // Otherwise a final status/CRC byte can incur another tick of delay.
+        if (uart_read_bytes(PORT,bytes,1,portMAX_DELAY)!=1) continue;
+        int n = 1 + uart_read_bytes(PORT,bytes+1,sizeof(bytes)-1,0);
+        if (n<=0) continue;
+        byte_count += n;
         for (int i = 0; i < n; ++i) {
             if (crsf_push(&parser,bytes[i],&in.rc)) {
                 in.at = esp_timer_get_time();
