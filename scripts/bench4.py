@@ -18,6 +18,12 @@ def validate(cmd, reply):
         valid = re.fullmatch(r'TXS elf=[0-9a-f]{64}', reply)
     elif cmd == 'TRACE INFO':
         valid = re.fullmatch(r'TXS first=\d+ applied=\d+ sync=\d+ recal=\d+ end=\d+',reply)
+    elif cmd == 'TRACE PREP':
+        m = re.fullmatch(r'TXS at=(\d+) age=(-1|\d+) did=([01]) took=(\d+) count=(\d+)',reply)
+        valid = m and int(m[3]) == (int(m[2]) >= 294_000_000)
+    elif cmd == 'TRACE REPLIES':
+        m = re.fullmatch(r'TXS cal=\d+ n=(\d+) codes=((?:[FQ][0-9abc]){0,60})',reply)
+        valid = m and len(m[2]) == 2*int(m[1])
     elif cmd == 'TRACE STATE':
         valid = re.fullmatch(r'TXS updates=\d+ age_ms=\d+ lost=[01] trips=\d+ cutoff_ms=\d+',reply)
     elif cmd.startswith('TRACE ') and cmd[6:].isdigit():
@@ -56,10 +62,16 @@ def main():
     parser.add_argument('--trace', action='store_true', help='requires the instrumented RX build')
     parser.add_argument('--stop-c',type=int,help='abort before enabling replies at this RX sensor reading')
     parser.add_argument('--fixture',action='store_true')
+    parser.add_argument('--maintenance',action='store_true',
+                        help='check the RX calibration deadline before a normal trace fixture')
     parser.add_argument('--rx-gain',type=int,choices=range(64),metavar='0..63',
                         help='TX telemetry receive index, requires profile build')
     parser.add_argument('--startup', choices=('normal','early'), help='record first update, requires current profile and trace builds')
     args = parser.parse_args()
+    if args.maintenance:
+        if args.startup == 'early' or args.stop_c is None:
+            parser.error('--maintenance requires --stop-c and normal startup')
+        args.startup = 'normal'
     if args.startup and not (args.fixture and args.trace):
         parser.error('--startup requires --fixture and --trace')
     if args.fixture: args.telemetry = True
@@ -91,7 +103,7 @@ def main():
         heat = ask('TXHEAT?')
         if args.stop_c is not None and int(heat.split('temp=')[1].split()[0]) >= args.stop_c:
             raise RuntimeError(f'RX thermal stop at {args.stop_c} C. Allow cooling. {heat}')
-        ask('TXRATE 27')
+        if not args.maintenance: ask('TXRATE 27')
         if args.trace:
             if not re.fullmatch(r'BUILD elf=[0-9a-f]{64} rxgain=\d+ pattern=late',build):
                 raise RuntimeError('Trace requires the profile TX build with late transitions')
@@ -100,6 +112,9 @@ def main():
             ask('TXSER?')
             if args.startup:
                 ask('TRACE INFO')
+            if args.maintenance:
+                prepared = time.monotonic()
+                ask('TRACE PREP')
             ask('TRACE START')
             ask('TRACE STATE')
         ask('TXN?')
@@ -112,6 +127,10 @@ def main():
             if args.startup:
                 log('HOST startup',args.startup)
                 if args.startup == 'early': mode = 'ACQUIRE'
+            # 6 s lookahead includes preflight. Reserve 5 s for the measured
+            # 4.15 s setup and burst. A delayed host must repeat preparation.
+            if args.maintenance and time.monotonic()-prepared >= 1:
+                raise RuntimeError('RX preparation expired')
             tx.write(f'SHIELDED {mode} 4 12345679\n'.encode())
             start = time.monotonic()
             # Measured ~330 ms setup. Profile CH1 is high from 1.92 to 3.20 s.
@@ -132,6 +151,7 @@ def main():
         if args.trace:
             rows = int(ask('TRACE STOP').split('records=')[1])
             if args.startup: ask('TRACE INFO')
+            if args.maintenance: ask('TRACE REPLIES')
             if not 0 <= rows <= 960:
                 raise RuntimeError(f'RX recorded {rows} packets, capacity 960. Check for other transmissions.')
             for offset in range(0,rows,4):

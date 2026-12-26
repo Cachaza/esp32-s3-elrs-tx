@@ -13,7 +13,9 @@ parser.add_argument('--shielded-no-actuators', action='store_true', required=Tru
 parser.add_argument('--out', type=Path, required=True)
 parser.add_argument('--gains', type=int, nargs='+', required=True)
 parser.add_argument('--stop-c', required=True, type=int)
-parser.add_argument('--compare-startup', action='store_true',
+experiment = parser.add_mutually_exclusive_group()
+experiment.add_argument('--maintenance',action='store_true')
+experiment.add_argument('--compare-startup', action='store_true',
                     help='alternate normal, early, early, normal at one receive gain')
 args = parser.parse_args()
 if args.compare_startup and (len(args.gains)%4 or len(set(args.gains))!=1):
@@ -27,7 +29,8 @@ for index, gain in enumerate(args.gains):
     startup = ('normal','early','early','normal')[index%4] if args.compare_startup else None
     process = subprocess.run([sys.executable,str(Path(__file__).with_name('bench4.py')),
         '--tx',args.tx,'--rx',args.rx,'--shielded-no-actuators','--fixture','--trace',
-        '--stop-c',str(args.stop_c),'--rx-gain',str(gain),'--log',str(log)] + (['--startup',startup] if startup else []),
+        '--stop-c',str(args.stop_c),'--rx-gain',str(gain),'--log',str(log)]
+        + (['--startup',startup] if startup else []) + (['--maintenance'] if args.maintenance else []),
         capture_output=True, text=True)
     data = log.read_text()
     def fields(key):
@@ -37,7 +40,7 @@ for index, gain in enumerate(args.gains):
     print(index, gain, error, flush=True)
     if error and not error[0].startswith('ValueError: '+str(log)+':'):
         raise SystemExit('Run aborted. Check log and reset both boards before continuing.')
-    if startup and fields('TX STARTUP')['extra'] != str(int(startup=='early')):
+    if (startup or args.maintenance) and fields('TX STARTUP')['extra'] != str(int(startup=='early')):
         raise SystemExit('TX startup schedule did not match request')
     if fields('TX RESULT')['rc']!='0' or 'RX TXOFF TXOK off\nRX TXDEMO 0 TXOK demo=0\nRX TXHEAT?' not in data:
         raise SystemExit('TX fault or shutdown unconfirmed. Reset both boards.')

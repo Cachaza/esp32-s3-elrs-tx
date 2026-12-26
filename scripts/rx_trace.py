@@ -3,12 +3,16 @@ from pathlib import Path
 import sys
 
 
-def insert(name, marker, code):
+def replace(name, marker, code):
     file = Path("main/targets/esp32") / name
     original = file.read_text()
     if original.count(marker) != 1:
         raise SystemExit(f"Unexpected {name} revision. Check sources.lock")
-    file.write_text(original.replace(marker, code + marker))
+    file.write_text(original.replace(marker, code))
+
+
+def insert(name, marker, code):
+    replace(name, marker, code + marker)
 
 
 # Keep TXSERCH? (read-only channel snapshots), but disable the configuration
@@ -32,7 +36,6 @@ typedef struct {
 } bench_record_t;
 static bench_record_t trace[240*4];
 static unsigned trace_used;
-static bool tracing;
 """)
 
 insert("clean_cmd.h", '    if (!strcmp(l,"TXN?"))', """
@@ -120,7 +123,7 @@ insert("turnaround.h", "            rx_recalibrate(2440);", """
 insert("turnaround.h", "            combo_last_recal=esp_timer_get_time();", """
             trace_recal_end=esp_timer_get_time();
 """)
-insert("clean_cmd.h", "static bool tracing;", """
+insert("clean_cmd.h", "static unsigned trace_used;", """
 static unsigned trace_first_record, trace_first_done, trace_sync_time;
 """)
 insert("clean_cmd.h", "        if (start) trace_used = 0;", """
@@ -145,4 +148,93 @@ insert("elrs_cmd.h", "                    }\n                    if (dual.last_t
                             trace_first_done=esp_timer_get_time();
                             trace_sync_time=combo.rx.sync_time;
                         }
+""")
+
+# The capture task owns both the periodic backstop and the idle check.
+# Count the common entry point too, including stale-DC calls from s3_tune.
+replace("../../common/rx_calibration_state.c", "void rx_recalibrate(unsigned mhz) {", """
+atomic_uint bench_calibrations;
+void rx_recalibrate(unsigned mhz) {
+    atomic_fetch_add(&bench_calibrations,1);
+""")
+replace("turnaround.h", "        static int64_t combo_last_recal;", "")
+replace("turnaround.h", "now_us-combo_last_recal > 300000000LL",
+        "now_us-combo_last_recal > RECAL_US")
+insert("turnaround.h", "static unsigned trace_recal_start", """
+#include <stdatomic.h>
+extern atomic_uint bench_calibrations;
+#define RECAL_US 300000000LL
+static int64_t combo_last_recal;
+static bool tracing, trace_pending;
+static unsigned trace_cal_base, trace_reply_n;
+static char trace_codes[60*2+1]; // 960 slots, one reply per 16
+""")
+insert("combo.h", "    int status=combo_turnaround(", """
+    unsigned full_before=s3_full;
+""")
+insert("combo.h", "    clean_last_status=status;", """
+    if (tracing) {
+        unsigned i=trace_reply_n++;
+        if (i<60) {
+            trace_codes[2*i]=s3_full!=full_before ? 'F' : 'Q';
+            trace_codes[2*i+1]=status<=0 && status>=-12 ? "0123456789abc"[-status] : '?';
+            trace_codes[2*i+2]=0;
+        }
+    }
+""")
+insert("clean_cmd.h", "            trace_first_record = trace_first_done", """
+            trace_cal_base=atomic_load(&bench_calibrations);
+            trace_reply_n=0;
+            trace_codes[0]=0;
+""")
+insert("clean_cmd.h", '    if (!strcmp(l,"TRACE STATE"))', r"""
+    if (!strcmp(l,"TRACE REPLIES") && !tracing && !tune.on) {
+        ELRS_REPLY("TXS cal=%u n=%u codes=%s\n",
+            atomic_load(&bench_calibrations)-trace_cal_base,trace_reply_n,trace_codes);
+        return;
+    }
+    if (!strcmp(l,"TRACE PREP")) {
+        // Request the same reset as repeating TXRATE 27. Acknowledge only
+        // after both buffers have returned and the tracker has reset.
+        if (tracing || tune.on || rate_again || rate_force!=27 || rp->code!=27 ||
+            !out_lost || (out_seen && out_clock()-out_ms<=out_fs_ms)) {
+            ELRS_REPLY("TXERR busy\n");
+            return;
+        }
+        trace_pending=true;
+        clock_diff=0; clock_seen=-1; rate_again=true;
+        return;
+    }
+""")
+insert("elrs_cmd.h", "                for (int q = 0; q < nbuf; q++) xQueueSend(dual_free, &tk[q], 0);\n                last_slot =", r"""
+                if (trace_pending) {
+                    trace_pending=false;
+                    combo_radio_state_t unused;
+                    if (tune.on || tracing || hold.on || hold.busy || !out_lost ||
+                        (out_seen && out_clock()-out_ms<=out_fs_ms) || !combo_radio_idle(&unused)) {
+                        ELRS_REPLY("TXERR not idle\n");
+                    } else {
+                        int64_t now=esp_timer_get_time();
+                        int64_t age=combo_last_recal ? now-combo_last_recal : -1;
+                        // bench4.py waits up to six seconds for a bounded burst.
+                        bool due=age>=RECAL_US-6000000LL;
+                        unsigned before=atomic_load(&bench_calibrations);
+                        if (due) {
+                            rx_wake();
+                            rx_recalibrate(2440);
+                            rx_ready=false; s3_skip_tune=false; prepare_rx();
+                            elrs_tuned_mhz=0;
+                        }
+                        int64_t end=esp_timer_get_time();
+                        if (!gain_applied || rx_recalibration_stale() ||
+                            atomic_load(&bench_calibrations)-before!=(unsigned)due) {
+                            ELRS_REPLY("TXERR calibration\n");
+                        } else {
+                            if (due) combo_last_recal=end;
+                            ELRS_REPLY("TXS at=%lld age=%lld did=%u took=%lld count=%u\n",
+                                (long long)now,(long long)age,(unsigned)due,(long long)(end-now),
+                                atomic_load(&bench_calibrations));
+                        }
+                    }
+                }
 """)
