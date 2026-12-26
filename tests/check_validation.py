@@ -61,6 +61,25 @@ class Validation(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'ELF mismatch'):
                 analyze(p,logs/'validation/binaries.sha256')
 
+    def test_current_fixture(self):
+        path = logs/'validation/final.log'
+        manifest = logs/'validation/instrumented.sha256'
+        self.assertEqual(analyze(path,manifest)['check'],'pass')
+        original=path.read_text()
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'changes.log'
+            for bad in [original.replace('updates=71 ','updates=0 '),
+                        original.replace('age_ms=8 ','age_ms=17 '),
+                        original.replace('cutoff_ms=502','cutoff_ms=0'),
+                        original.replace('trips=1','trips=0')]:
+                self.assertNotEqual(bad,original)
+                p.write_text(bad)
+                with self.assertRaises(ValueError), redirect_stdout(StringIO()):
+                    check(p,'fixture')
+            p.write_text(original.replace('elf=9adca','elf=00000'))
+            with self.assertRaisesRegex(ValueError,'ELF mismatch'):
+                analyze(p,manifest)
+
     def test_trace(self):
         good=logs/'validation/gains/000.log'
         self.assertEqual(analyze(good)['rx'],838)

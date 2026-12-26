@@ -28,3 +28,5 @@ for series in gains repeat; do
     python3 scripts/analyze.py --quarantine --manifest "$logs/validation/binaries.sha256" \
         "$logs/validation/$series/"*.log
 done
+python3 scripts/analyze.py --manifest "$logs/validation/instrumented.sha256" \
+    "$logs/validation/final.log" "$logs/validation/confirm/"*.log

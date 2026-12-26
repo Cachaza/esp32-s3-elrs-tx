@@ -84,6 +84,7 @@ def analyze(path, manifest=None, quarantine=False):
     require(len(packets)==one('RX TRACE STOP')['records']==delta['valid'],'trace count')
     require(len(ages)==960 and all(bool(v)==bool((i+1)%16) for i,v in enumerate(ages)), 'age slots')
     slots, jitter, latency, decode = [], [], [], []
+    post_latency = []
     sync = None
     ordinary, before_reply, warm, age_rc = [], [], [], []
     unmapped = 0
@@ -107,6 +108,8 @@ def analyze(path, manifest=None, quarantine=False):
             age_rc.append(ages[n-1])
             latency.append(ages[n-1]+SFD_US+interval)
             # Classify by observable slot position. No internal decoder-mode flag.
+            if sync:
+                post_latency.append(latency[-1])
             if sync and n%16 == 15:
                 before_reply.append(latency[-1])
             elif len(slots)<=40:
@@ -121,6 +124,12 @@ def analyze(path, manifest=None, quarantine=False):
             verify_payload(data,inferred,late)
             print(f'{path}: excluded inferred slot {inferred}, RX hop {hop}, expected {inferred//4}')
     got = set(slots)
+    after_sync = {n for n in SLOTS.values() if sync and n>sync and n not in (321,641)}
+    states = rows('RX TRACE STATE')
+    if late:
+        require(len(states)==5,'missing channel trace')
+        updates = int(states[-1]['updates'])-int(states[0]['updates'])
+        require(updates == len(got & after_sync), 'channel count differs from post-sync RC')
     opportunities = sorted(n for n in SLOTS.values() if slots and n>=slots[0])
     longest = max((len(list(group)) for missing,group in groupby(n not in got for n in opportunities)
                    if missing),default=0)
@@ -131,14 +140,14 @@ def analyze(path, manifest=None, quarantine=False):
     except ValueError as exc:
         verdict = str(exc).split(': ',1)[-1]
     return dict(gain=gain,unmapped=unmapped,peak=t['peak'],sync_ms=(sync-1)*4 if sync else None,first=(slots[0]-1)*4 if slots else None,rx=len(slots),
-                post=len(opportunities),gap=longest,reply=t['valid'],tries=delta['tries'],
+                post=len(opportunities),rc_after=len(got & after_sync),rc_slots=len(after_sync),gap=longest,reply=t['valid'],tries=delta['tries'],
                 errors=delta['err'],stats=t['stats'],battery=t['crsf'],acks=delta['acks'],
                 cpu0=100*(1-p['idle0']/p['us']),cpu1=100*(1-p['idle1']/p['us']),
                 heap=p['heap'],low=p['minheap'],stack=p['stack'],txC=p['temp10']/10,
                 rxC=int(rows('RX TXHEAT?')[-1]['temp']),lead=one('TX CYCLES')['min_lead']/240,
                 fill=result['worst_cycles']/240,filter=t['filter_cycles']/240,
                 check=verdict,jitter=jitter,latency=latency,decode=decode,age_rc=age_rc,
-                ordinary=ordinary,before_reply=before_reply,warm=warm)
+                post_latency=post_latency,ordinary=ordinary,before_reply=before_reply,warm=warm)
 
 
 def report(paths,manifest=None,quarantine=False):
@@ -154,10 +163,10 @@ def report(paths,manifest=None,quarantine=False):
         groups[r['gain']].append(r)
     for gain,runs in sorted(groups.items()):
         print('gain',gain,'runs',len(runs),'structure_ok',sum(r['check']=='pass' for r in runs))
-        for key in ('rx','unmapped','post','tries','reply','errors','stats','battery','acks'):
+        for key in ('rx','unmapped','post','rc_after','rc_slots','tries','reply','errors','stats','battery','acks'):
             print(key,sum(r[key] for r in runs),end=' ')
         print()
-        for key in ('first','sync_ms','peak','gap','cpu0','cpu1','heap','low','stack','txC','rxC','lead','fill','filter','jitter','latency','decode','age_rc','ordinary','before_reply','warm'):
+        for key in ('first','sync_ms','peak','gap','cpu0','cpu1','heap','low','stack','txC','rxC','lead','fill','filter','jitter','latency','decode','age_rc','post_latency','ordinary','before_reply','warm'):
             values = [r[key] for r in runs if r[key] is not None]
             if values and isinstance(values[0],list):
                 values = [v for a in values for v in a]
