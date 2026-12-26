@@ -9,11 +9,15 @@ import struct
 from statistics import median
 from contextlib import redirect_stdout
 from io import StringIO
-from check_log import check
+from check_log import check, fixture_config
 
 # Unique within a single 240-hop run even across the 8-bit nonce rollovers.
 SLOTS = {(n % 256, n // 4 % 240): n for n in range(1,961) if n % 16}
 assert len(SLOTS) == 900
+# lcm(256 nonce values, 960 slots per hop sequence). Longer runs
+# would need an extra epoch marker to disambiguate repeated pairs.
+CYCLE = {(n % 256, n // 4 % 240): n for n in range(1,3841) if n % 16}
+assert len(CYCLE) == 3600
 SFD_US = 16 * 64 / .8125  # 14 preamble + 2 sync chirps, 812.5 kHz SF6
 MASK = (1 << 32)-1
 
@@ -23,16 +27,16 @@ def require(test, message):
         raise ValueError(message)
 
 
-def verify_payload(data, slot, late, sync_slots):
+def verify_payload(data, slot, late, sync_slots, uid=0x12345679):
     sync = slot in sync_slots
-    crc = 0x5679 ^ 0x400 ^ (0 if sync else slot & 255)
+    crc = (uid & 0x3fff) ^ 0x400 ^ (0 if sync else slot & 255)
     for value in bytes([data[0] & 3])+data[1:7]:
         crc ^= value << 6
         for _ in range(8):
             crc = ((crc << 1) ^ (0x2e57 if crc & 8192 else 0)) & 16383
     require(crc == (data[0] >> 2)*256+data[7], f'CRC mismatch at {slot}')
     if sync:
-        require(data[0]&3 == 2 and data[1:7]==bytes([slot//4,slot%256,27,8,86,121]),'sync fields')
+        require(data[0]&3 == 2 and data[1:7]==bytes([slot//4%240,slot%256,27,8,(uid>>8)&255,uid&255]),'sync fields')
         return
     # Distinct profile RC inputs, CH3 and CH5 low. ACK changes with the link.
     bits = int.from_bytes(data[1:6], 'little')
@@ -40,7 +44,7 @@ def verify_payload(data, slot, late, sync_slots):
     index = (slot+((slot//8)&1))%8
     require(data[0]&3 == 0 and bits >> 10 == 256+(767<<20) and
             data[6]&0xbf == switches[index],f'RC fields at {slot}')
-    high = 481 <= slot <= 800 if late else 321 < slot < 641
+    high = 480 <= (slot-1)%960 < 800 if late else 321 < slot < 641
     require(bits&1023 == (1023 if high else 0), f'CH1 at {slot}')
 
 
@@ -54,7 +58,7 @@ def overlaps(stamp, done, start, end):
     return relative_us(start,done)<0 and relative_us(end,stamp)>0
 
 
-def first_update(packets, info, sync_slots):
+def first_update(packets, info, sync_slots, slot_map=SLOTS):
     # The first update is recorded after out_values(). Match it to a specific
     # tracked packet, even when the preceding acquisition sync was uncounted.
     index = info['first']
@@ -63,10 +67,10 @@ def first_update(packets, info, sync_slots):
         return None, None
     require(1 <= index <= len(packets), 'update index outside trace')
     stamp, done, nonce, hop, data = packets[index-1]
-    slot = SLOTS.get((nonce,hop))
+    slot = slot_map.get((nonce,hop))
     require(slot and data[0]&3 == 0, 'first update is not mapped RC')
     elapsed = (info['applied']-stamp)&MASK
-    require(((done-stamp)&MASK) <= elapsed < 960*4000, 'first update time')
+    require(((done-stamp)&MASK) <= elapsed < max(slot_map.values())*4000, 'first update time')
     # Infer a slot only for indexing, never add a missing packet to totals.
     sync_slot = slot-round(((stamp-info['sync'])&MASK)/4000)
     require(sync_slot in sync_slots and sync_slot<slot, 'first update sync')
@@ -108,6 +112,9 @@ def analyze(path, manifest=None, quarantine=False):
     def one(prefix):
         row, = rows(prefix)
         return {k:int(v) for k,v in row.items()}
+    repeats, uid = fixture_config(text.splitlines())
+    slot_map = CYCLE if repeats>1 else SLOTS
+    total_slots = 960*repeats
     late = 'pattern=late' in text
     if manifest:
         hashes = {Path(file).name:digest for digest,file in
@@ -119,7 +126,7 @@ def analyze(path, manifest=None, quarantine=False):
         else:
             require(not late and tx==hashes['s3link.elf'][:9],'legacy TX ELF mismatch')
     result = one('TX RESULT')
-    require(result['rc']==0 and result['frames']==900 and result['misses']==0,'incomplete schedule')
+    require(result['rc']==0 and result['frames']==900*repeats and result['misses']==0,'incomplete schedule')
     require('RX TXOFF TXOK off\nRX TXDEMO 0 TXOK demo=0\nRX TXHEAT?' in text and
             rows('RX TXHEAT?')[-1]['on']=='0','shutdown')
     before, after = rows('RX TXN?')
@@ -127,7 +134,7 @@ def analyze(path, manifest=None, quarantine=False):
     t = one('TX TLM')
     p = one('TX PROFILE')
     gain = one('TX BUILD')['rxgain']
-    require(0<=t['valid']<=delta['tries']<=t['captures']==60, 'reply counts')
+    require(0<=t['valid']<=delta['tries']<=t['captures']==60*repeats, 'reply counts')
     ages, packets = [], []
     for line in text.splitlines():
         if line.startswith('TX AGE '):
@@ -139,10 +146,10 @@ def analyze(path, manifest=None, quarantine=False):
             require(int(offset)==len(packets) and tag=='TXS','trace offset')
             packets.extend(struct.unpack('>IIBB8s',bytes.fromhex(w)) for w in words)
     require(len(packets)==one('RX TRACE STOP')['records']==delta['valid'],'trace count')
-    require(len(ages)==960 and all(bool(v)==bool((i+1)%16) for i,v in enumerate(ages)), 'age slots')
+    require(len(ages)==total_slots and all(bool(v)==bool((i+1)%16) for i,v in enumerate(ages)), 'age slots')
     startup = one('TX STARTUP')['extra'] if rows('TX STARTUP') else 0
     require(startup in (0,1,2,3), 'startup flag')
-    sync_slots = {1,321,641}
+    sync_slots = set(range(1,total_slots+1,320))
     if startup in (2,3):
         # Mode 2 is the archived first trial. Mode 3 leaves RC before replies.
         sync_slots.update(n for n in band_slots() if startup==2 or n%16!=14)
@@ -156,7 +163,7 @@ def analyze(path, manifest=None, quarantine=False):
         require([l for l in text.splitlines() if l.startswith('HOST startup ')]==
                 ['HOST startup '+mode], 'startup schedule mismatch')
         info = {k:int(v) for k,v in info[-1].items()}
-        effective, applied_ms = first_update(packets,info,sync_slots)
+        effective, applied_ms = first_update(packets,info,sync_slots,slot_map)
         recal_us = (info['end']-info['recal'])&MASK
         require(recal_us < 960*4000,'invalid recalibration duration')
     slots, jitter, latency, decode = [], [], [], []
@@ -168,12 +175,12 @@ def analyze(path, manifest=None, quarantine=False):
     ordinary, before_reply, warm, age_rc = [], [], [], []
     unmapped = 0
     for stamp,done,nonce,hop,data in packets:
-        n = SLOTS.get((nonce,hop))
+        n = slot_map.get((nonce,hop))
         if n is None:
             require(quarantine and not slots, f'{path}: wrong acquisition hop for nonce {nonce}, hop {hop}')
             unmapped += 1
             continue
-        verify_payload(data,n,late,sync_slots)
+        verify_payload(data,n,late,sync_slots,uid)
         if recal_us and recal_span is None:
             # Time relative to this packet's nominal launch. Include partially
             # covered slots, even where nothing was decoded. End is exclusive.
@@ -198,7 +205,7 @@ def analyze(path, manifest=None, quarantine=False):
                 post_latency.append(latency[-1])
                 if previous_done is not None:
                     spacing = (done-previous_done)&MASK
-                    require(spacing < 960*4000,'nonmonotonic RC completion')
+                    require(spacing < total_slots*4000,'nonmonotonic RC completion')
                     update_spacing.append(spacing)
                 previous_done = done
             if recal_us and overlaps(stamp,done,info['recal'],info['end']):
@@ -213,8 +220,8 @@ def analyze(path, manifest=None, quarantine=False):
         require(slots,'no anchor for quarantined records')
         for stamp,_,nonce,hop,data in packets[:unmapped]:
             inferred = slots[0]-round(((packets[unmapped][0]-stamp)&MASK)/4000)
-            require(inferred in SLOTS.values() and inferred%256==nonce,'acquisition nonce')
-            verify_payload(data,inferred,late,sync_slots)
+            require(inferred in slot_map.values() and inferred%256==nonce,'acquisition nonce')
+            verify_payload(data,inferred,late,sync_slots,uid)
             print(f'{path}: excluded inferred slot {inferred}, RX hop {hop}, expected {inferred//4}')
     got = set(slots)
     if effective and effective not in got:
@@ -222,10 +229,10 @@ def analyze(path, manifest=None, quarantine=False):
     if effective and effective in got:
         require(packets[unmapped+slots.index(effective)][0]==info['sync'], 'wrong sync timestamp')
     active = effective or sync
-    after_sync = {n for n in SLOTS.values() if active and n>active and n not in sync_slots}
+    after_sync = {n for n in slot_map.values() if active and n>active and n not in sync_slots}
     states = rows('RX TRACE STATE')
     if late:
-        require(len(states)==5,'missing channel trace')
+        require(len(states)==2+3*repeats,'missing channel trace')
         updates = int(states[-1]['updates'])-int(states[0]['updates'])
         if info:
             require(bool(updates)==bool(info['first']),'missing first update')
@@ -234,7 +241,7 @@ def analyze(path, manifest=None, quarantine=False):
                         info['first']==unmapped+slots.index(min(got & after_sync))+1,
                         'first update disagrees with RC trace')
         require(updates == len(got & after_sync), 'channel count differs from post-sync RC')
-    opportunities = sorted(n for n in SLOTS.values() if slots and n>=slots[0])
+    opportunities = sorted(n for n in slot_map.values() if slots and n>=slots[0])
     longest = max((len(list(group)) for missing,group in groupby(n not in got for n in opportunities)
                    if missing),default=0)
     try:
@@ -243,13 +250,14 @@ def analyze(path, manifest=None, quarantine=False):
         verdict = 'pass'
     except ValueError as exc:
         verdict = str(exc).split(': ',1)[-1]
-    windows = sum(n>active for n in range(16,961,16)) if active else 0
+    windows = sum(n>active for n in range(16,total_slots+1,16)) if active else 0
     # Include the sync supplying lock even when only its timestamp was kept.
     received_sync = got & sync_slots
     if effective:
         received_sync.add(effective)
     before_plan = sum(n%16==14 and n>=active for n in received_sync) if active else 0
-    return dict(windows=windows,before_plan=before_plan,gain=gain,extra=startup,applied_ms=applied_ms,recal_us=recal_us,
+    return dict(sequence_rc=[len(got & after_sync & set(range(i+1,i+961)))
+                             for i in range(0,total_slots,960)],windows=windows,before_plan=before_plan,gain=gain,extra=startup,applied_ms=applied_ms,recal_us=recal_us,
                 matched_sync_ms=(effective-1)*4 if effective else None,
                 recal_slots=recal_slots, recal_span=recal_span, update_spacing=update_spacing,
                 unmapped=unmapped,peak=t['peak'],sync_ms=(sync-1)*4 if sync else None,first=(slots[0]-1)*4 if slots else None,rx=len(slots),

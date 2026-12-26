@@ -14,9 +14,16 @@ EXPECTED = {'TXOFF':'TXOK off','TXON':'TXOK on','TXDEMO 1':'TXOK demo=1',
             'TRACE START':'TXS records=0'}
 
 
-def validate(cmd, reply):
+def validate(cmd, reply, cycle=False):
     if cmd in EXPECTED:
         valid = reply == EXPECTED[cmd]
+    elif cmd == 'TRACE FIXTURE':
+        valid = re.fullmatch(r'TXS uid=[0-9a-f]{8} slots=3840 bytes=76800',reply)
+    elif cmd.startswith('TRACE CODES '):
+        valid = re.fullmatch(r'TXS chunk='+cmd[-1]+r' codes=(?:[FQ][0-9abc]){0,60}',reply)
+    elif cmd == 'TRACE REPLIES' and cycle:
+        m = re.fullmatch(r'TXS cal=\d+ n=(\d+) chunks=4',reply)
+        valid = m and int(m[1])<=240
     elif cmd == 'TRACE BUILD':
         valid = re.fullmatch(r'TXS elf=[0-9a-f]{64}', reply)
     elif cmd == 'TRACE INFO':
@@ -27,7 +34,7 @@ def validate(cmd, reply):
         valid = re.fullmatch(r'TXS priority=[01] reordered=\d+',reply)
     elif cmd in ('TRACE PREP','TRACE PRIME','TRACE PRIORITY','TRACE SEEK'):
         m = re.fullmatch(r'TXS at=(\d+) age=(-1|\d+) did=([01]) took=(\d+) count=(\d+) primed=(\d+) stale=([01])',reply)
-        valid = (m and int(m[3]) == (m[7]=="1" or int(m[2]) >= 294_000_000)
+        valid = (m and int(m[3]) == (m[7]=="1" or int(m[2]) >= (282_000_000 if cycle else 294_000_000))
                  and int(m[6]) <= (0 if cmd=='TRACE PREP' else 60))
     elif cmd == 'TRACE REPLIES':
         m = re.fullmatch(r'TXS cal=\d+ n=(\d+) codes=((?:[FQ][0-9abc]){0,60})',reply)
@@ -85,8 +92,9 @@ def finish(rx, ask, fixture, dump, restore=False):
 def dump_trace(rx, ask, args):
     rx.reset_input_buffer()
     rows = int(ask('TRACE STOP').split('records=')[1])
-    if not 0 <= rows <= 960:
-        raise RuntimeError(f'RX recorded {rows} packets, capacity 960. Check for other transmissions.')
+    capacity=3840 if getattr(args,'cycle_uid',None) else 960
+    if not 0 <= rows <= capacity:
+        raise RuntimeError(f'RX recorded {rows} packets, capacity {capacity}. Check for other transmissions.')
     for offset in range(0,rows,4):
         ask(f'TRACE {offset}')
     # The RX timer checks a 500 ms timeout every 5 ms, even on a short dump.
@@ -94,6 +102,8 @@ def dump_trace(rx, ask, args):
     ask('TRACE STATE')
     if args.startup: ask('TRACE INFO')
     if args.maintenance: ask('TRACE REPLIES')
+    if getattr(args,'cycle_uid',None):
+        for i in range(4): ask(f'TRACE CODES {i}')
     if getattr(args,'seek',False): ask('TRACE SEARCH')
     if getattr(args,'probe_order',None):
         order=ask('TRACE ORDER')
@@ -125,7 +135,13 @@ def main():
     parser.add_argument('--rx-gain',type=int,choices=range(64),metavar='0..63',
                         help='TX telemetry receive index, requires profile build')
     parser.add_argument('--startup', choices=('normal','early','band'), help='record first update, requires current profile and trace builds')
+    parser.add_argument('--cycle-uid',help='dedicated 15.36 s public UID endurance fixture, both builds required')
     args = parser.parse_args()
+    if args.cycle_uid is not None:
+        if (not re.fullmatch('[0-9a-f]{8}',args.cycle_uid) or args.cycle_uid=='00000000'
+                or not args.seek or args.after_search or args.phase_limit or args.rx_gain!=32
+                or args.stop_c!=60):
+            parser.error('--cycle-uid needs 8 lowercase nonzero hex digits, --seek --rx-gain 32 --stop-c 60 and default timing')
     if args.phase_limit and not args.maintenance:
         parser.error('--phase-limit requires --maintenance')
     if args.after_search and not args.seek:
@@ -152,7 +168,7 @@ def main():
             rx.write((cmd+'\n').encode())
             reply=rx.readline().decode(errors='replace').strip()
             log('RX',cmd,reply)
-            return validate(cmd,reply)
+            return validate(cmd,reply,bool(args.cycle_uid))
         time.sleep(1)
         tx.reset_input_buffer()
         rx.reset_input_buffer()
@@ -173,17 +189,22 @@ def main():
             raise RuntimeError(f'RX thermal stop at {args.stop_c} C. Allow cooling. {heat}')
         if not args.maintenance: ask('TXRATE 27')
         if args.trace:
-            if not re.fullmatch(r'BUILD elf=[0-9a-f]{64} rxgain=\d+ pattern=late',build):
+            suffix=' cycle=3840' if args.cycle_uid else ''
+            if not re.fullmatch(r'BUILD elf=[0-9a-f]{64} rxgain=\d+ pattern=late'+suffix,build):
                 raise RuntimeError('Trace requires the profile TX build with late transitions')
             ask('TRACE BUILD')
             ask('TXOUT?')
             ask('TXSER?')
+            if args.cycle_uid and f'uid={args.cycle_uid}' not in ask('TRACE FIXTURE').split():
+                raise RuntimeError('RX UID mismatch. Flash the matching endurance image.')
             if args.startup:
                 ask('TRACE INFO')
             if args.maintenance:
                 prepared = time.monotonic()
                 if args.seek:
                     prep=ask('TRACE SEEK')
+                    if args.cycle_uid and ('age=-1' not in prep.split() or 'primed=0' in prep.split()):
+                        raise RuntimeError('Reset RX before each endurance run')
                     if args.after_search and ('age=-1' not in prep.split() or
                             int(prep.split('at=')[1].split()[0])>=6_000_000):
                         raise RuntimeError('Reset RX immediately before the fallback check')
@@ -191,6 +212,7 @@ def main():
                     ask('TRACE PRIORITY')
                 else:
                     ask('TRACE PRIME' if args.prime else 'TRACE PREP')
+        active_cycle=False
         try:
             # Select even the default explicitly. An interrupted previous
             # process may have left its volatile limit on the powered RX.
@@ -210,8 +232,8 @@ def main():
                 log('HOST startup',args.startup)
                 if args.startup == 'early': mode = 'ACQUIRE'
                 if args.startup == 'band': mode = 'BAND'
-            # 6 s lookahead includes preflight. Reserve 5 s for the measured
-            # 4.15 s setup and burst. A delayed host must repeat preparation.
+            # The 6 s (endurance 18 s) lookahead reserves 1 s for the host.
+            # Setup, scheduled TX and RX timeout fit in the remaining window.
             if args.maintenance and time.monotonic()-prepared >= 1:
                 raise RuntimeError('RX preparation expired')
             if args.after_search:
@@ -222,18 +244,34 @@ def main():
                 log('HOST wait_us',int((time.monotonic()-waiting)*1e6))
                 if time.monotonic()-prepared>=4.2:
                     raise RuntimeError('Fallback preflight expired')
-            tx.write(f'SHIELDED {mode} 4 12345679\n'.encode())
+            if args.cycle_uid:
+                mode='CYCLE'
+                active_cycle=True
+            uid=args.cycle_uid or '12345679'
+            tx.write(f'SHIELDED {mode} 4 {uid}\n'.encode())
             start = time.monotonic()
             # Measured ~330 ms setup. Profile CH1 is high from 1.92 to 3.20 s.
             late = args.fixture and 'pattern=late' in build.split()
-            for t in ((1.93,2.89,3.85) if late else (0.97,2.25,3.53)):
+            times=(1.93,2.89,3.85) if late else (0.97,2.25,3.53)
+            repeats=4 if args.cycle_uid else 1
+            for i,t in enumerate(base+3.84*k for k in range(repeats) for base in times):
                 time.sleep(max(0,t+start-time.monotonic()))
                 if args.trace: ask('TRACE STATE')
                 ask('TXSERCH?')
-            while time.monotonic()-start < 6:
+                if args.cycle_uid and i%3==2:
+                    rx.write(b'TXHEAT?\n')
+                    heat=rx.readline().decode().strip()
+                    log('RX ACTIVE',heat)
+                    if 'on=1' not in heat.split() or int(heat.split('temp=')[1].split()[0])>=args.stop_c:
+                        raise RuntimeError(f'RX heat stop or unexpected reply state: {heat}')
+            # Four times the original 6 s slot, setup and serial dump budget.
+            while time.monotonic()-start < 6*repeats:
                 line=tx.readline().decode(errors='replace').strip()
                 if line: log('TX',line)
-                if line.startswith('RESULT'): break
+                if line.startswith('RESULT'):
+                    active_cycle=False
+                    break
+            if active_cycle: raise RuntimeError('No endurance result. Reset TX.')
             ask('TXN?')
             ask('TXW?')
             ask('TXACQ?')
@@ -241,8 +279,11 @@ def main():
             # A terminal interrupt during the row dump must not truncate it.
             previous = signal.signal(signal.SIGINT,signal.SIG_IGN)
             try:
-                finish(rx,ask,args.fixture,(lambda: dump_trace(rx,ask,args)) if args.trace else None,
-                       restore=args.maintenance)
+                try:
+                    if active_cycle: tx.write(b'!')
+                finally:
+                    finish(rx,ask,args.fixture,(lambda: dump_trace(rx,ask,args)) if args.trace else None,
+                           restore=args.maintenance)
             finally:
                 signal.signal(signal.SIGINT,previous)
     check(args.log, 'fixture' if args.fixture else 'stats' if args.telemetry else 'v4')

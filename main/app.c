@@ -59,7 +59,8 @@ static void profile(uint32_t begin, uint32_t idle0, uint32_t idle1, bool tx, boo
            (unsigned long)elapsed,(unsigned long)a,(unsigned long)b,
            (unsigned)esp_get_free_heap_size(),(unsigned)esp_get_minimum_free_heap_size(),
            (unsigned)uxTaskGetStackHighWaterMark(NULL));
-    if (tx) printf(" temp10=%d",10*phy_get_tsens_value()-temperature_sensor_ll_load_calib_param());
+    // A failed radio setup can return before the PHY powers TSENS.
+    if (tx && completed) printf(" temp10=%d",10*phy_get_tsens_value()-temperature_sensor_ll_load_calib_param());
     puts("");
     if (fixture && tx) {
         // 16 slots per line, one telemetry period. Zero marks an unused slot.
@@ -150,6 +151,14 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
     if (transmit) {
         int r = prepare_radio();
         if (r) return r;
+#if BENCH_ENDURANCE
+        // The PHY powers TSENS. Reading it earlier hangs on a cold boot.
+        if (mode == FIX_CYCLE) {
+            int temp10 = 10*phy_get_tsens_value()-temperature_sensor_ll_load_calib_param();
+            printf("PREFLIGHT temp10=%d\n",temp10);
+            if (temp10 >= 600) return -EOVERFLOW;
+        }
+#endif
     }
 #endif
     if (fixture) fixture_start(mode);
@@ -382,10 +391,6 @@ static void command(char *s) {
         unsigned slots=SLOTS;
 #if BENCH_ENDURANCE
         if (mode==FIX_CYCLE) {
-            if (10*phy_get_tsens_value()-temperature_sensor_ll_load_calib_param() >= 600) {
-                puts("TX thermal stop at 60 C. Allow cooling.");
-                return;
-            }
             slots=MAX_SLOTS;
             printf("CYCLE uid=%s slots=%u\n",id+2,slots);
         }
