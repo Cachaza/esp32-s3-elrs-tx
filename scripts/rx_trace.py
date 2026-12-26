@@ -166,7 +166,8 @@ insert("turnaround.h", "static unsigned trace_recal_start", """
 extern atomic_uint bench_calibrations;
 #define RECAL_US 300000000LL
 static int64_t combo_last_recal;
-static bool tracing, trace_pending, trace_prime;
+static bool tracing, trace_pending, trace_prime, trace_priority_pending, trace_priority;
+static unsigned trace_reorders;
 static unsigned trace_cal_base, trace_cal_count, trace_reply_n;
 static char trace_codes[60*2+1]; // 960 slots, one reply per 16
 """)
@@ -194,7 +195,7 @@ insert("clean_cmd.h", '    if (!strcmp(l,"TRACE STATE"))', r"""
             trace_cal_count,trace_reply_n,trace_codes);
         return;
     }
-    if (!strcmp(l,"TRACE PREP") || !strcmp(l,"TRACE PRIME")) {
+    if (!strcmp(l,"TRACE PREP") || !strcmp(l,"TRACE PRIME") || !strcmp(l,"TRACE PRIORITY")) {
         // Request the same reset as repeating TXRATE 27. Acknowledge only
         // after both buffers have returned and the tracker has reset.
         if (tracing || tune.on || rate_again || rate_force!=27 || rp->code!=27 ||
@@ -202,13 +203,15 @@ insert("clean_cmd.h", '    if (!strcmp(l,"TRACE STATE"))', r"""
             ELRS_REPLY("TXERR busy\n");
             return;
         }
-        trace_prime=!strcmp(l,"TRACE PRIME");
+        trace_prime=strcmp(l,"TRACE PREP")!=0;
+        trace_priority_pending=!strcmp(l,"TRACE PRIORITY");
         trace_pending=true;
         clock_diff=0; clock_seen=-1; rate_again=true;
         return;
     }
 """)
 insert("elrs_cmd.h", "                for (int q = 0; q < nbuf; q++) xQueueSend(dual_free, &tk[q], 0);\n                last_slot =", r"""
+                trace_priority=false;
                 if (trace_pending) {
                     trace_pending=false;
                     combo_radio_state_t unused;
@@ -248,6 +251,8 @@ insert("elrs_cmd.h", "                for (int q = 0; q < nbuf; q++) xQueueSend(
                             atomic_load(&bench_calibrations)-before!=(unsigned)due) {
                             ELRS_REPLY("TXERR calibration\n");
                         } else {
+                            trace_priority=trace_priority_pending;
+                            trace_reorders=0;
                             if (due) combo_last_recal=end;
                             ELRS_REPLY("TXS at=%lld age=%lld did=%u took=%lld count=%u primed=%u stale=%u\n",
                                 (long long)now,(long long)age,(unsigned)due,(long long)(end-now),
@@ -255,4 +260,17 @@ insert("elrs_cmd.h", "                for (int q = 0; q < nbuf; q++) xQueueSend(
                         }
                     }
                 }
+""")
+
+# Worker owns probe_k. Only change mode with both buffer tokens drained.
+insert("elrs_cmd.h", "static volatile bool probe;", Path(__file__).with_name("probe_order.h").read_text())
+insert("elrs_cmd.h", "                if (nc == 0) { dual.phase = false;", """
+                if (fast && tracing && trace_priority && rp->code==27 && rp->hop==2 && nc>1 && nc<=3)
+                    trace_reorders+=prefer_reference_hop(probe_k,nc,dual.n_ref);
+""")
+insert("clean_cmd.h", '    if (!strcmp(l,"TRACE REPLIES")', r"""
+    if (!strcmp(l,"TRACE ORDER") && !tracing && !tune.on) {
+        ELRS_REPLY("TXS priority=%u reordered=%u\n",(unsigned)trace_priority,trace_reorders);
+        return;
+    }
 """)
