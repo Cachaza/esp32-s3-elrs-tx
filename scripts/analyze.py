@@ -77,7 +77,7 @@ def first_update(packets, info, sync_slots, slot_map=SLOTS):
     return sync_slot, (slot-1)*4+(SFD_US+elapsed)/1000
 
 
-def searchable_hops(uid):
+def hop_channels(uid):
     # Rebuild 4.x hops independently of the transmitter.
     seed=uid ^ 4
     for block in range(3):
@@ -87,9 +87,13 @@ def searchable_hops(uid):
             seed=(214013*seed+2531011) % (1<<31)
             j=1+(seed>>16)%79
             hops[i],hops[j]=hops[j],hops[i]
-        for index,ch in enumerate(hops):
-            if abs(1000*(ch-40)+400)<7450:
-                yield 80*block+index
+        yield from hops
+
+
+def searchable_hops(uid):
+    for index,ch in enumerate(hop_channels(uid)):
+        if abs(1000*(ch-40)+400)<7450:
+            yield index
 
 
 def band_slots(uid=0x12345679):
@@ -181,6 +185,11 @@ def analyze(path, manifest=None, quarantine=False):
             unmapped += 1
             continue
         verify_payload(data,n,late,sync_slots,uid)
+        if repeats>1 and effective:
+            # Beyond half a slot a timestamp no longer uniquely identifies
+            # this slot. Anchor to sync so a shifted suffix cannot pass.
+            require(abs(relative_us(stamp,info['sync'])-(n-effective)*4000)<2000,
+                    'timestamp contradicts sync and scheduled slot')
         if recal_us and recal_span is None:
             # Time relative to this packet's nominal launch. Include partially
             # covered slots, even where nothing was decoded. End is exclusive.
@@ -190,7 +199,10 @@ def analyze(path, manifest=None, quarantine=False):
             sync = n
         if slots:
             require(n>slots[-1], 'nonmonotonic trace')
-            jitter.append(abs(((stamp-prev)&MASK)-(n-slots[-1])*4000))
+            dt = (stamp-prev)&MASK
+            if repeats>1:
+                require(abs(dt-(n-slots[-1])*4000)<2000,'SFD spacing contradicts slots')
+            jitter.append(abs(dt-(n-slots[-1])*4000))
         prev = stamp
         slots.append(n)
         if data[0]&3 == 0:
@@ -205,7 +217,7 @@ def analyze(path, manifest=None, quarantine=False):
                 post_latency.append(latency[-1])
                 if previous_done is not None:
                     spacing = (done-previous_done)&MASK
-                    require(spacing < total_slots*4000,'nonmonotonic RC completion')
+                    require(0 < spacing < total_slots*4000,'nonmonotonic RC completion')
                     update_spacing.append(spacing)
                 previous_done = done
             if recal_us and overlaps(stamp,done,info['recal'],info['end']):
@@ -256,7 +268,7 @@ def analyze(path, manifest=None, quarantine=False):
     if effective:
         received_sync.add(effective)
     before_plan = sum(n%16==14 and n>=active for n in received_sync) if active else 0
-    return dict(sequence_rc=[len(got & after_sync & set(range(i+1,i+961)))
+    return dict(missing_rc=sorted(after_sync-got),sequence_rc=[len(got & after_sync & set(range(i+1,i+961)))
                              for i in range(0,total_slots,960)],windows=windows,before_plan=before_plan,gain=gain,extra=startup,applied_ms=applied_ms,recal_us=recal_us,
                 matched_sync_ms=(effective-1)*4 if effective else None,
                 recal_slots=recal_slots, recal_span=recal_span, update_spacing=update_spacing,

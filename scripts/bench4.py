@@ -66,14 +66,41 @@ def shutdown(rx, ask, fixture):
         raise RuntimeError(f'Shutdown unconfirmed, reset both boards. {errors}')
 
 
-def finish(rx, ask, fixture, dump, restore=False):
+def confirm_stop(tx, log):
+    # The 115200 baud age dump alone takes ~1.55 s after a stop.
+    # Reuse the short fixture's 6 s command budget, including serial delays.
+    start = time.monotonic()
+    try:
+        while time.monotonic()-start < 6:
+            line = tx.readline().decode(errors='replace').strip()
+            if line:
+                log('TX',line)
+            if line.startswith('RESULT '):
+                row = dict(part.split('=',1) for part in line.split()[1:])
+                # Xtensa newlib ECANCELED. A completed burst can race '!'.
+                if row['tx']=='1' and (row['rc']=='-140' or
+                                       (row['rc']=='0' and row['frames']=='3600')):
+                    return row
+                break
+    except Exception as exc:
+        raise RuntimeError('TX stop unconfirmed, reset TX') from exc
+    raise RuntimeError('TX stop unconfirmed, reset TX')
+
+
+def finish(rx, ask, fixture, dump, restore=False, abort=None):
     # Keep the first failure, especially an unconfirmed shutdown, even if
     # recovery or restoration also fails. All cleanup is interrupt-protected.
     def reset_limit():
         rx.reset_input_buffer()
         ask('TXACQ 8 1')
 
-    actions=[lambda: shutdown(rx,ask,fixture)]
+    actions=[]
+    if abort:
+        tx, log = abort
+        actions.append(lambda: tx.write(b'!'))
+    actions.append(lambda: shutdown(rx,ask,fixture))
+    if abort:
+        actions.append(lambda: confirm_stop(tx,log))
     if dump: actions.append(dump)
     if restore: actions.append(reset_limit)
     failure=None
@@ -136,7 +163,11 @@ def main():
                         help='TX telemetry receive index, requires profile build')
     parser.add_argument('--startup', choices=('normal','early','band'), help='record first update, requires current profile and trace builds')
     parser.add_argument('--cycle-uid',help='dedicated 15.36 s public UID endurance fixture, both builds required')
+    parser.add_argument('--shift-probes',action='store_true',
+                        help='move cycle status queries 32 ms earlier after a TX reset')
     args = parser.parse_args()
+    if args.shift_probes and not args.cycle_uid:
+        parser.error('--shift-probes requires --cycle-uid')
     if args.cycle_uid is not None:
         if (not re.fullmatch('[0-9a-f]{8}',args.cycle_uid) or args.cycle_uid=='00000000'
                 or not args.seek or args.after_search or args.phase_limit or args.rx_gain!=32
@@ -213,6 +244,12 @@ def main():
                 else:
                     ask('TRACE PRIME' if args.prime else 'TRACE PREP')
         active_cycle=False
+        def interrupted(signum, frame):
+            raise InterruptedError(f'Interrupted by signal {signum}')
+        stop_signals = [signal.SIGTERM]
+        if hasattr(signal,'SIGHUP'):
+            stop_signals.append(signal.SIGHUP)
+        old = {sig:signal.signal(sig,interrupted) for sig in stop_signals}
         try:
             # Select even the default explicitly. An interrupted previous
             # process may have left its volatile limit on the powered RX.
@@ -245,6 +282,8 @@ def main():
                 if time.monotonic()-prepared>=4.2:
                     raise RuntimeError('Fallback preflight expired')
             if args.cycle_uid:
+                if args.shift_probes:
+                    log('HOST probe_shift_us=-32000')
                 mode='CYCLE'
                 active_cycle=True
             uid=args.cycle_uid or '12345679'
@@ -255,7 +294,14 @@ def main():
             times=(1.93,2.89,3.85) if late else (0.97,2.25,3.53)
             repeats=4 if args.cycle_uid else 1
             for i,t in enumerate(base+3.84*k for k in range(repeats) for base in times):
+                # Probe input can interrupt a telemetry reply on the RX.
+                # Move all three queries by half the 16 x 4 ms reply period.
+                if args.shift_probes:
+                    t -= .032
+                    log('HOST probe_us='+str(round(t*1e6)))
                 time.sleep(max(0,t+start-time.monotonic()))
+                if args.shift_probes:
+                    log('HOST actual_us='+str(round((time.monotonic()-start)*1e6)))
                 if args.trace: ask('TRACE STATE')
                 ask('TXSERCH?')
                 if args.cycle_uid and i%3==2:
@@ -277,15 +323,15 @@ def main():
             ask('TXACQ?')
         finally:
             # A terminal interrupt during the row dump must not truncate it.
-            previous = signal.signal(signal.SIGINT,signal.SIG_IGN)
+            old[signal.SIGINT] = signal.getsignal(signal.SIGINT)
+            for sig in old:
+                signal.signal(sig,signal.SIG_IGN)
             try:
-                try:
-                    if active_cycle: tx.write(b'!')
-                finally:
-                    finish(rx,ask,args.fixture,(lambda: dump_trace(rx,ask,args)) if args.trace else None,
-                           restore=args.maintenance)
+                finish(rx,ask,args.fixture,(lambda: dump_trace(rx,ask,args)) if args.trace else None,
+                       restore=args.maintenance,abort=(tx,log) if active_cycle else None)
             finally:
-                signal.signal(signal.SIGINT,previous)
+                for sig, handler in old.items():
+                    signal.signal(sig,handler)
     check(args.log, 'fixture' if args.fixture else 'stats' if args.telemetry else 'v4')
 
 if __name__ == '__main__':

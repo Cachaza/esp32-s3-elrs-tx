@@ -16,6 +16,23 @@ from bench4 import finish, dump_trace, validate
 
 
 class Cleanup(unittest.TestCase):
+    def test_abort(self):
+        for result in (b'',b'RESULT tx=1 rc=-140 frames=225',b'RESULT tx=1 rc=0 frames=3600',
+                       b'RESULT tx=1 rc=0 frames=20'):
+            events=[]
+            tx=Mock()
+            tx.write.side_effect=lambda data: events.append(data)
+            tx.readline.side_effect=lambda: events.append('read') or result
+            with patch('bench4.time.monotonic',side_effect=[0,1,7]):
+                def cleanup():
+                    finish(Mock(),events.append,True,lambda:events.append('dump'),abort=(tx,Mock()))
+                if not result or result.endswith(b'=20'):
+                    with self.assertRaisesRegex(RuntimeError,'TX stop unconfirmed'):
+                        cleanup()
+                else:
+                    cleanup()
+            self.assertEqual(events,[b'!','TXOFF','TXDEMO 0','TXHEAT?','read','dump'])
+
     def test_bad_shutdown(self):
         for bad_summary in (False,True):
             calls=[]

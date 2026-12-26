@@ -3,7 +3,7 @@ import argparse
 import time
 from pathlib import Path
 import serial
-from bench4 import validate
+from bench4 import confirm_stop, validate
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--tx',required=True)
@@ -30,17 +30,7 @@ with args.log.open('x') as out, serial.Serial(args.rx,115200,timeout=.5) as rx, 
         time.sleep(1.28)
     finally:
         tx.write(b'!')
-    start=time.monotonic()
-    # Read the complete age table too, over the same 115200 baud UART.
-    while time.monotonic()-start<6:
-        line=tx.readline().decode().strip()
-        if line: print(line,file=out,flush=True)
-        if line.startswith('RESULT '):
-            fields=dict(x.split('=') for x in line.split()[1:])
-            # ECANCELED is 140 in the pinned Xtensa newlib.
-            if int(fields['rc'])!=-140 or not 0<int(fields['frames'])<900:
-                raise SystemExit(line)
-            print(line)
-            break
-    else:
-        raise SystemExit('Stop unconfirmed. Reset TX.')
+        fields = confirm_stop(tx, lambda _,line: print(line,file=out,flush=True))
+        if fields['rc']!='-140' or not 0<int(fields['frames'])<900:
+            raise SystemExit(f'Expected cancellation within the first sequence, got {fields}')
+        print(f"Stopped after {fields['frames']} uplinks")
