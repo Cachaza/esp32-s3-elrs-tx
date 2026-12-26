@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1000" height="316" viewBox="0 0 1000 316" role="img" aria-labelledby="title description">
+  <title id="title">Two ESP32-S3 boards running ExpressLRS 4.x at 250 Hz</title>
+  <desc id="description">The transmitter sends simulated stick movements over the air. Channel 1 on the receiver goes from 988 to 2012 and back to 988 microseconds. The receiver returns link statistics and sample battery data.</desc>
+  <defs>
+    <pattern id="pads" width="1" height="0.0625" patternUnits="objectBoundingBox" viewBox="0 0 16 12">
+      <circle cx="8" cy="6" r="4.3" fill="#dbb674"/>
+      <circle cx="8" cy="6" r="2.3" fill="#121d28"/>
+    </pattern>
+    <pattern id="pins" width="7" height="7" patternUnits="userSpaceOnUse">
+      <rect x="1" width="4" height="7" fill="#c6ced5"/>
+    </pattern>
+    <g id="board">
+      <rect x="0" y="12" width="114" height="200" rx="8" fill="#243643"/>
+      <rect x="5" y="16" width="16" height="192" fill="url(#pads)"/>
+      <rect x="93" y="16" width="16" height="192" fill="url(#pads)"/>
+      <rect x="27" width="60" height="107" rx="2" fill="#15232c"/>
+      <path d="M37 33V6H46V21H56V6H66V21H76V6H82 M37 14H32V33" stroke="#d7ae6a" stroke-width="2.5" fill="none"/>
+      <path d="M24 37V100 M90 37V100 M32 107H82" stroke="#d3b479" stroke-width="4" stroke-dasharray="3 3"/>
+      <rect x="28" y="32" width="58" height="71" rx="4" fill="#ced7dc" stroke="#f9fafb" stroke-width="1.5"/>
+      <path d="M33 95H81M33 90H81M33 85H81" stroke="#9eacb4" stroke-width="2"/>
+      <text x="57" y="65" font-size="21" font-family="Arial, sans-serif" font-weight="bold" fill="#536470" text-anchor="middle">S3</text>
+      <rect x="43" y="124" width="28" height="38" fill="url(#pins)"/>
+      <rect x="41" y="129" width="32" height="28" fill="#0f1821"/>
+      <circle cx="47" cy="135" r="1.7" fill="#798b99"/>
+      <path d="M27 120H36M27 134H36M27 148H36M78 132H87M78 146H87M78 160H87" stroke="#b5bfc2" stroke-width="5"/>
+      <path d="M27 176H39M75 176H87" stroke="#c3cdd5" stroke-width="12"/>
+      <circle cx="33" cy="176" r="4.5" fill="#111e2a"/>
+      <circle cx="81" cy="176" r="4.5" fill="#111e2a"/>
+      <rect x="26" y="192" width="27" height="23" rx="3" fill="#a3b3bd" stroke="#e1e9ed" stroke-width="2"/>
+      <rect x="61" y="192" width="27" height="23" rx="3" fill="#a3b3bd" stroke="#e1e9ed" stroke-width="2"/>
+      <path d="M27 211H52 M62 211H87" stroke="#536470" stroke-width="3"/>
+    </g>
+  </defs>
+  <rect width="1000" height="316" rx="14" fill="#101c29"/>
+  <use xlink:href="#board" x="80" y="29"/>
+  <use xlink:href="#board" x="806" y="29"/>
+  <circle cx="162" cy="147" r="5" fill="#48dcbd"/>
+  <circle cx="888" cy="147" r="5" fill="#fabc62"/>
+  <g text-anchor="middle" font-family="Arial, sans-serif" fill="#f1f5f9" font-size="24" font-weight="bold">
+    <text x="137" y="286">ESP32-S3 TX</text>
+    <text x="863" y="286">ESP32-S3 RX</text>
+    <text x="500" y="62" fill="#57e4c4">ExpressLRS 4.x · 250 Hz</text>
+    <path d="M238 93H748" stroke="#57e4c4" stroke-width="4"/>
+    <path d="M742 82L766 93L742 104Z" fill="#57e4c4"/>
+    <text x="500" y="133" font-size="22" font-weight="normal">CH1 &#160; 988 → 2012 → 988 µs</text>
+    <text x="500" y="197" fill="#fabc62">Telemetry · 1:16</text>
+    <path d="M252 228H762" stroke="#fabc62" stroke-width="4"/>
+    <path d="M258 217L234 228L258 239Z" fill="#fabc62"/>
+    <text x="500" y="268" font-size="22" font-weight="normal">Link stats + sample battery (8.4 V, 77%)</text>
+  </g>
+</svg>
