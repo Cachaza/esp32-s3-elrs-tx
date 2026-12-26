@@ -3,7 +3,6 @@ import time
 import re
 import pathlib
 import argparse
-import serial
 from check_log import check
 
 EXPECTED = {'TXOFF':'TXOK off','TXON':'TXOK on','TXDEMO 1':'TXOK demo=1',
@@ -14,6 +13,10 @@ EXPECTED = {'TXOFF':'TXOK off','TXON':'TXOK on','TXDEMO 1':'TXOK demo=1',
 def validate(cmd, reply):
     if cmd in EXPECTED:
         valid = reply == EXPECTED[cmd]
+    elif cmd == 'TRACE BUILD':
+        valid = re.fullmatch(r'TXS elf=[0-9a-f]{64}', reply)
+    elif cmd == 'TRACE STATE':
+        valid = re.fullmatch(r'TXS updates=\d+ age_ms=\d+ lost=[01] trips=\d+ cutoff_ms=\d+',reply)
     elif cmd.startswith('TRACE ') and cmd[6:].isdigit():
         valid = re.fullmatch(r'TXS(?: [0-9a-f]{36}){1,4}',reply)
     else:
@@ -40,6 +43,7 @@ def shutdown(rx, ask, fixture):
 
 
 def main():
+    import serial
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tx',required=True)
     parser.add_argument('--rx',required=True)
@@ -82,7 +86,12 @@ def main():
         if args.stop_c is not None and int(heat.split('temp=')[1].split()[0]) >= args.stop_c:
             raise RuntimeError(f'RX thermal stop at {args.stop_c} C. Allow cooling. {heat}')
         ask('TXRATE 27')
-        if args.trace: ask('TRACE START')
+        if args.trace:
+            if not re.fullmatch(r'BUILD elf=[0-9a-f]{64} rxgain=\d+ pattern=late',build):
+                raise RuntimeError('Trace requires the profile TX build with late transitions')
+            ask('TRACE BUILD')
+            ask('TRACE START')
+            ask('TRACE STATE')
         ask('TXN?')
         try:
             if args.telemetry:
@@ -92,9 +101,11 @@ def main():
             mode = 'FIXTURE' if args.fixture else 'TLM' if args.telemetry else 'TEST'
             tx.write(f'SHIELDED {mode} 4 12345679\n'.encode())
             start = time.monotonic()
-            # Center of each 1.28 s block after the measured ~330 ms setup.
-            for t in (0.97,2.25,3.53):
+            # Measured ~330 ms setup. Profile CH1 is high from 1.92 to 3.20 s.
+            late = args.fixture and 'pattern=late' in build.split()
+            for t in ((1.93,2.89,3.85) if late else (0.97,2.25,3.53)):
                 time.sleep(max(0,t+start-time.monotonic()))
+                if args.trace: ask('TRACE STATE')
                 ask('TXSERCH?')
             while time.monotonic()-start < 6:
                 line=tx.readline().decode(errors='replace').strip()
@@ -111,6 +122,9 @@ def main():
                 raise RuntimeError(f'RX recorded {rows} packets, capacity 960. Check for other transmissions.')
             for offset in range(0,rows,4):
                 ask(f'TRACE {offset}')
+            # The RX timer checks a 500 ms timeout every 5 ms, even on a short dump.
+            time.sleep(.510)
+            ask('TRACE STATE')
     check(args.log, 'fixture' if args.fixture else 'stats' if args.telemetry else 'v4')
 
 if __name__ == '__main__':

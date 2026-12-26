@@ -55,6 +55,18 @@ def check(path, mode):
         require(int(tlm.get('crsf', 0)) > 0 and tlm.get('last') == 'c80a08005400000000004dee',
                 'missing exact demo battery frame')
         samples = [line.split() for line in lines if line.startswith('RX TXSERCH? TXS channels us ')]
+        states = records('RX TRACE STATE ')
+        if states or records('RX TRACE BUILD '):
+            require(len(states)==5, 'expected RX state before, during and after run')
+            start, *samples_state, end = states
+            previous = start
+            for state in samples_state:
+                require(int(state['updates'])>int(previous['updates']) and state['lost']=='0'
+                        and int(state['age_ms'])<=16,'stale channel sample')
+                previous = state
+            require(start['lost']=='1' and end['lost']=='1' and
+                    int(end['trips'])==int(start['trips'])+1 and
+                    500 < int(end['cutoff_ms']) <= 510,'RX software timeout missing or late')
         rest = ([1244,988,1756,1000,1047,1174,1301,1428,1555,1682,1810] if records('TX BUILD ')
                 else [1500,988,1500,1000]+[1508]*7)
         require([[int(x) for x in s[5:17]] for s in samples]==[[x]+rest for x in (988,2012,988)]

@@ -23,3 +23,8 @@ for failed in bench1 tlm1 tlm2; do
         exit 1
     fi
 done
+python3 tests/check_validation.py
+for series in gains repeat; do
+    python3 scripts/analyze.py --quarantine --manifest "$logs/validation/binaries.sha256" \
+        "$logs/validation/$series/"*.log
+done

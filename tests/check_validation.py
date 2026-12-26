@@ -45,6 +45,22 @@ class Validation(unittest.TestCase):
                 with self.assertRaises(ValueError), redirect_stdout(StringIO()):
                     check(p,'fixture')
 
+    def test_acquisition(self):
+        path = logs/'validation/repeat/037.log'
+        with self.assertRaisesRegex(ValueError,'wrong acquisition hop'):
+            analyze(path)
+        with redirect_stdout(StringIO()):
+            data = analyze(path,quarantine=True)
+        self.assertEqual((data['unmapped'],data['rx']),(5,552))
+
+    def test_identity(self):
+        original=(logs/'validation/gains/000.log').read_text()
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'changes.log'
+            p.write_text(original.replace('cac9d6583','000000000'))
+            with self.assertRaisesRegex(ValueError,'ELF mismatch'):
+                analyze(p,logs/'validation/binaries.sha256')
+
     def test_trace(self):
         good=logs/'validation/gains/000.log'
         self.assertEqual(analyze(good)['rx'],838)
