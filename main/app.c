@@ -86,10 +86,10 @@ static enum esp_sdr_tx_slot next_bank(void *arg, uint32_t k, uint32_t deadline) 
 // NoModem phy10_ul uses this faster settle for cached uplink retunes.
 enum { TX_SETTLE_US = 125 };
 static int rx_gain = 63;
-static int32_t min_lead;
+static int32_t min_lead, min_rx_spare;
 static unsigned setup_max, close_max;
 static int prepare_radio(void) {
-    min_lead = INT32_MAX;
+    min_lead = min_rx_spare = INT32_MAX;
     setup_max = close_max = 0;
     int r = esp_sdr_init();
     if (r) return r;
@@ -170,6 +170,15 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode) {
         if (link_state.telemetry && slot % TLM_DENOM == 0) {
             int r = telemetry_capture(slot,target);
             if (r) return r;
+            // A faster mixer should give the decoder more time, not enable
+            // the TX front end earlier. Resume sampling the handset at the
+            // same point as after the nine banks of an ordinary uplink.
+            if (slot < SLOTS) {
+                uint32_t resume = target + BANKS * BANK_CYCLES;
+                int32_t spare = (int32_t)(resume - now());
+                if (spare < min_rx_spare) min_rx_spare = spare;
+                while ((int32_t)(resume - now()) > 0) {}
+            }
             continue;
         }
 #endif
@@ -339,6 +348,8 @@ static void command(char *s) {
 #if BENCH_RF
         if (tlm) telemetry_report();
         if (tx) printf("CYCLES setup_max=%u close_max=%u min_lead=%ld\n",setup_max,close_max,min_lead);
+        if (tx && tlm && min_rx_spare != INT32_MAX)
+            printf("TURN min_spare_cycles=%ld\n",min_rx_spare);
 #endif
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
         profile(begin,idle0,idle1,tx,fixture);
