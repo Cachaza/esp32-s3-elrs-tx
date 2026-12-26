@@ -49,6 +49,7 @@ insert("clean_cmd.h", '    if (!strcmp(l,"TXN?"))', """
     if (!strcmp(l,"TRACE START") || !strcmp(l,"TRACE STOP")) {
         bool start = !strcmp(l,"TRACE START");
         portENTER_CRITICAL(&dual.mux);
+        if (!start && tracing) trace_cal_count=atomic_load(&bench_calibrations)-trace_cal_base;
         tracing = start;
         if (start) trace_used = 0;
         unsigned n = trace_used;
@@ -166,7 +167,7 @@ extern atomic_uint bench_calibrations;
 #define RECAL_US 300000000LL
 static int64_t combo_last_recal;
 static bool tracing, trace_pending, trace_prime;
-static unsigned trace_cal_base, trace_reply_n;
+static unsigned trace_cal_base, trace_cal_count, trace_reply_n;
 static char trace_codes[60*2+1]; // 960 slots, one reply per 16
 """)
 insert("combo.h", "    int status=combo_turnaround(", """
@@ -190,7 +191,7 @@ insert("clean_cmd.h", "            trace_first_record = trace_first_done", """
 insert("clean_cmd.h", '    if (!strcmp(l,"TRACE STATE"))', r"""
     if (!strcmp(l,"TRACE REPLIES") && !tracing && !tune.on) {
         ELRS_REPLY("TXS cal=%u n=%u codes=%s\n",
-            atomic_load(&bench_calibrations)-trace_cal_base,trace_reply_n,trace_codes);
+            trace_cal_count,trace_reply_n,trace_codes);
         return;
     }
     if (!strcmp(l,"TRACE PREP") || !strcmp(l,"TRACE PRIME")) {
@@ -218,7 +219,8 @@ insert("elrs_cmd.h", "                for (int q = 0; q < nbuf; q++) xQueueSend(
                         int64_t now=esp_timer_get_time();
                         int64_t age=combo_last_recal ? now-combo_last_recal : -1;
                         // bench4.py waits up to six seconds for a bounded burst.
-                        bool due=age>=RECAL_US-6000000LL;
+                        bool stale=rx_recalibration_stale();
+                        bool due=stale || age>=RECAL_US-6000000LL;
                         unsigned before=atomic_load(&bench_calibrations);
                         unsigned primed=0;
                         bool ok=true;
@@ -247,9 +249,9 @@ insert("elrs_cmd.h", "                for (int q = 0; q < nbuf; q++) xQueueSend(
                             ELRS_REPLY("TXERR calibration\n");
                         } else {
                             if (due) combo_last_recal=end;
-                            ELRS_REPLY("TXS at=%lld age=%lld did=%u took=%lld count=%u primed=%u\n",
+                            ELRS_REPLY("TXS at=%lld age=%lld did=%u took=%lld count=%u primed=%u stale=%u\n",
                                 (long long)now,(long long)age,(unsigned)due,(long long)(end-now),
-                                atomic_load(&bench_calibrations),primed);
+                                atomic_load(&bench_calibrations),primed,(unsigned)stale);
                         }
                     }
                 }

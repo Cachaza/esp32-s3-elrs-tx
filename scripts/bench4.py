@@ -19,8 +19,8 @@ def validate(cmd, reply):
     elif cmd == 'TRACE INFO':
         valid = re.fullmatch(r'TXS first=\d+ applied=\d+ sync=\d+ recal=\d+ end=\d+',reply)
     elif cmd in ('TRACE PREP','TRACE PRIME'):
-        m = re.fullmatch(r'TXS at=(\d+) age=(-1|\d+) did=([01]) took=(\d+) count=(\d+) primed=(\d+)',reply)
-        valid = (m and int(m[3]) == (int(m[2]) >= 294_000_000)
+        m = re.fullmatch(r'TXS at=(\d+) age=(-1|\d+) did=([01]) took=(\d+) count=(\d+) primed=(\d+) stale=([01])',reply)
+        valid = (m and int(m[3]) == (m[7]=="1" or int(m[2]) >= 294_000_000)
                  and int(m[6]) <= (60 if cmd=='TRACE PRIME' else 0))
     elif cmd == 'TRACE REPLIES':
         m = re.fullmatch(r'TXS cal=\d+ n=(\d+) codes=((?:[FQ][0-9abc]){0,60})',reply)
@@ -119,10 +119,11 @@ def main():
             if args.maintenance:
                 prepared = time.monotonic()
                 ask('TRACE PRIME' if args.prime else 'TRACE PREP')
-            ask('TRACE START')
-            ask('TRACE STATE')
-        ask('TXN?')
         try:
+            if args.trace:
+                ask('TRACE START')
+                ask('TRACE STATE')
+            ask('TXN?')
             if args.telemetry:
                 ask('TXLONG 1')
                 if args.fixture: ask('TXDEMO 1')
@@ -152,17 +153,17 @@ def main():
             ask('TXACQ?')
         finally:
             shutdown(rx,ask,args.fixture)
-        if args.trace:
-            rows = int(ask('TRACE STOP').split('records=')[1])
-            if args.startup: ask('TRACE INFO')
-            if args.maintenance: ask('TRACE REPLIES')
-            if not 0 <= rows <= 960:
-                raise RuntimeError(f'RX recorded {rows} packets, capacity 960. Check for other transmissions.')
-            for offset in range(0,rows,4):
-                ask(f'TRACE {offset}')
-            # The RX timer checks a 500 ms timeout every 5 ms, even on a short dump.
-            time.sleep(.510)
-            ask('TRACE STATE')
+            if args.trace:
+                rows = int(ask('TRACE STOP').split('records=')[1])
+                if not 0 <= rows <= 960:
+                    raise RuntimeError(f'RX recorded {rows} packets, capacity 960. Check for other transmissions.')
+                for offset in range(0,rows,4):
+                    ask(f'TRACE {offset}')
+                # The RX timer checks a 500 ms timeout every 5 ms, even on a short dump.
+                time.sleep(.510)
+                ask('TRACE STATE')
+                if args.startup: ask('TRACE INFO')
+                if args.maintenance: ask('TRACE REPLIES')
     check(args.log, 'fixture' if args.fixture else 'stats' if args.telemetry else 'v4')
 
 if __name__ == '__main__':

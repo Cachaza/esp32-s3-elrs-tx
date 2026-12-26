@@ -16,6 +16,31 @@ logs = Path(__file__).resolve().parents[1]/'docs/evidence'
 
 
 class Validation(unittest.TestCase):
+    def test_idle_service(self):
+        def prep(age, did, stale=0, primed=0):
+            return f'TXS at=310000000 age={age} did={did} took=10 count=2 primed={primed} stale={stale}'
+        for reply in (prep(-1,0),prep(293999999,0),prep(294000000,1),prep(10,1,1)):
+            validate('TRACE PREP',reply)
+        validate('TRACE PRIME',prep(-1,0,primed=47))
+        for reply in (prep(294000000,0),prep(10,1),prep(10,0,1),prep(-1,0,primed=47),'TXERR busy'):
+            with self.assertRaises(RuntimeError):
+                validate('TRACE PREP',reply)
+        for bad in ('n=61 codes='+'Q0'*61,'n=2 codes=F4','n=1 codes=Qd'):
+            with self.assertRaises(RuntimeError):
+                validate('TRACE REPLIES','TXS cal=0 '+bad)
+
+    def test_reply_diagnostics(self):
+        path=logs/'maintenance/control/000.log'
+        original=path.read_text()
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'changes.log'
+            for bad in (original.replace(' cal=0 ',' cal=3 '),original.replace('F4','Q0',1),
+                        original.replace('n=40 codes=','n=39 codes=')):
+                self.assertNotEqual(bad,original)
+                p.write_text(bad)
+                with self.assertRaises(ValueError), redirect_stdout(StringIO()):
+                    check(p,'fixture')
+
     def test_archive(self):
         for base in (logs/'validation',logs/'startup'):
             self.check_archive(base)

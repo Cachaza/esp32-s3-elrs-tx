@@ -51,6 +51,14 @@ def check(path, mode):
     print(f'{tlm["valid"]}/{delta("tries")} replies decoded, {tlm["stats"]} stats, '
           f'{tlm.get("crsf", "unmeasured")} complete CRSF messages, {delta("err")} receiver TX errors')
     if mode == 'fixture':
+        if records('RX TRACE PREP ') or records('RX TRACE PRIME ') or records('RX TRACE REPLIES '):
+            summary = one('RX TRACE REPLIES ')
+            codes = summary['codes']
+            require(int(summary['cal'])==0,'calibration inside trace window')
+            require(len(codes)==2*int(summary['n'])==2*delta('tries')
+                    and all(c in 'FQ' for c in codes[::2])
+                    and all(c in '0123456789abc' for c in codes[1::2])
+                    and sum(c!='0' for c in codes[1::2])==delta('err'),'reply counters disagree')
         require(one('TX FIXTURE ').get('sent') == '768', 'expected 3.84 s of 200 Hz CRSF')
         require(int(tlm.get('crsf', 0)) > 0 and tlm.get('last') == 'c80a08005400000000004dee',
                 'missing exact demo battery frame')
