@@ -1,0 +1,57 @@
+"""Simulate terminal interruption and serial faults without opening a device."""
+from pathlib import Path
+from shutil import copyfile
+from types import SimpleNamespace
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+scripts=Path(__file__).resolve().parents[1]/'scripts'
+sys.path.insert(0,str(scripts))
+from bench4 import finish, dump_trace, validate
+
+
+class Cleanup(unittest.TestCase):
+    def test_bad_shutdown(self):
+        for bad_summary in (False,True):
+            calls=[]
+            def ask(cmd):
+                calls.append(cmd)
+                return validate(cmd,{'TXOFF':'TXOK off','TXDEMO 0':'TXOK demo=0',
+                    'TXHEAT?':'corrupt','TRACE STOP':'TXS records=1',
+                    'TRACE 0':'TXS '+'a'*36,'TRACE STATE':'TXS updates=1 age_ms=550 lost=1 trips=1 cutoff_ms=504',
+                    'TRACE REPLIES':'corrupt' if bad_summary else 'TXS cal=0 n=0 codes='}[cmd])
+            rx=Mock()
+            args=SimpleNamespace(startup=None,maintenance=True)
+            with self.assertRaisesRegex(RuntimeError,'Shutdown unconfirmed'),patch('bench4.time.sleep'):
+                finish(rx,ask,True,lambda:dump_trace(rx,ask,args))
+            self.assertEqual(calls,['TXOFF','TXDEMO 0','TXHEAT?','TRACE STOP','TRACE 0','TRACE STATE','TRACE REPLIES'])
+
+    @unittest.skipIf(sys.platform=='win32','POSIX foreground process group')
+    def test_interrupt(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            copyfile(scripts/'series.py',root/'series.py')
+            # Give the child its own process group with the parent runner.
+            # The real post-burst timeout observation alone takes 510 ms.
+            (root/'bench4.py').write_text("""
+import os, signal, time
+from pathlib import Path
+try:
+    os.killpg(os.getpgrp(), signal.SIGINT)
+finally:
+    time.sleep(.510)
+    Path('finished').write_text('drained')
+""")
+            p=subprocess.run([sys.executable,'series.py','--tx','fake','--rx','fake',
+                '--shielded-no-actuators','--stop-c','60','--gains','32','32','--out','raw'],
+                cwd=root,start_new_session=True,capture_output=True,text=True)
+            self.assertNotEqual(p.returncode,0)
+            self.assertIn('Series interrupted',p.stderr)
+            self.assertTrue((root/'finished').exists())
+
+
+if __name__=='__main__':
+    unittest.main()

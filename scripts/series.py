@@ -38,18 +38,25 @@ for index, gain in enumerate(args.gains):
                        stdout=subprocess.DEVNULL,check=True)
         # Allow native USB to re-enumerate after hard reset, as in the bench probe.
         time.sleep(2)
-    process = subprocess.run([sys.executable,str(Path(__file__).with_name('bench4.py')),
+    process = subprocess.Popen([sys.executable,str(Path(__file__).with_name('bench4.py')),
         '--tx',args.tx,'--rx',args.rx,'--shielded-no-actuators','--fixture','--trace',
         '--stop-c',str(args.stop_c),'--rx-gain',str(gain),'--log',str(log)]
         + (['--startup',startup] if startup else [])
         + (['--maintenance'] if args.maintenance or args.compare_prime else [])
         + (['--prime'] if prime else []),
-        capture_output=True, text=True)
+        stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True)
+    try:
+        _, stderr = process.communicate()
+    except KeyboardInterrupt:
+        # The foreground child gets the same signal. subprocess.run would
+        # kill it before it can confirm TXOFF and finish draining RX records.
+        process.communicate()
+        raise SystemExit('Series interrupted. Check the last shutdown and trace before resuming.')
     data = log.read_text()
     def fields(key):
         line, = [s for s in data.splitlines() if s.startswith(key+' ')]
         return dict(re.findall(r'(\w+)=(-?\d+)',line))
-    error = process.stderr.strip().splitlines()[-1:] if process.returncode else []
+    error = (stderr.strip().splitlines()[-1:] or [f'exit {process.returncode}']) if process.returncode else []
     print(index, gain, error, flush=True)
     if error and not error[0].startswith('ValueError: '+str(log)+':'):
         raise SystemExit('Run aborted. Check log and reset both boards before continuing.')

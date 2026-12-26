@@ -1,5 +1,6 @@
 """One controlled 4.x test using the villimikko receiver fixture."""
 import time
+import signal
 import re
 import pathlib
 import argparse
@@ -50,6 +51,36 @@ def shutdown(rx, ask, fixture):
             errors.append(str(exc))
     if errors:
         raise RuntimeError(f'Shutdown unconfirmed, reset both boards. {errors}')
+
+
+def finish(rx, ask, fixture, dump):
+    # Read-only recovery is useful even if a shutdown response was garbled.
+    # Preserve the shutdown failure as the primary reason to abort the series.
+    try:
+        shutdown(rx,ask,fixture)
+    except RuntimeError as error:
+        if dump:
+            try:
+                dump()
+            except Exception as recovery:
+                raise error from recovery
+        raise
+    if dump:
+        dump()
+
+
+def dump_trace(rx, ask, args):
+    rx.reset_input_buffer()
+    rows = int(ask('TRACE STOP').split('records=')[1])
+    if not 0 <= rows <= 960:
+        raise RuntimeError(f'RX recorded {rows} packets, capacity 960. Check for other transmissions.')
+    for offset in range(0,rows,4):
+        ask(f'TRACE {offset}')
+    # The RX timer checks a 500 ms timeout every 5 ms, even on a short dump.
+    time.sleep(.510)
+    ask('TRACE STATE')
+    if args.startup: ask('TRACE INFO')
+    if args.maintenance: ask('TRACE REPLIES')
 
 
 def main():
@@ -152,18 +183,12 @@ def main():
             ask('TXW?')
             ask('TXACQ?')
         finally:
-            shutdown(rx,ask,args.fixture)
-            if args.trace:
-                rows = int(ask('TRACE STOP').split('records=')[1])
-                if not 0 <= rows <= 960:
-                    raise RuntimeError(f'RX recorded {rows} packets, capacity 960. Check for other transmissions.')
-                for offset in range(0,rows,4):
-                    ask(f'TRACE {offset}')
-                # The RX timer checks a 500 ms timeout every 5 ms, even on a short dump.
-                time.sleep(.510)
-                ask('TRACE STATE')
-                if args.startup: ask('TRACE INFO')
-                if args.maintenance: ask('TRACE REPLIES')
+            # A terminal interrupt during the row dump must not truncate it.
+            previous = signal.signal(signal.SIGINT,signal.SIG_IGN)
+            try:
+                finish(rx,ask,args.fixture,(lambda: dump_trace(rx,ask,args)) if args.trace else None)
+            finally:
+                signal.signal(signal.SIGINT,previous)
     check(args.log, 'fixture' if args.fixture else 'stats' if args.telemetry else 'v4')
 
 if __name__ == '__main__':
