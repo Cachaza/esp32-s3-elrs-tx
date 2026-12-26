@@ -1,0 +1,6 @@
+STATUS rf_build=0 uart=stale
+OK
+PAD invert=1 bytes=0 match=0 released=1 us=351
+OK
+PAD invert=0 bytes=1 match=0 released=1 us=351
+OK

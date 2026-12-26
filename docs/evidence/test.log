@@ -1,0 +1,5 @@
+UID parity 0, CFO uniform +/-40 kHz, ADC noise sigma 10/20/40: 240/240/240 of 240
+UID parity 1, CFO uniform +/-40 kHz, ADC noise sigma 10/20/40: 240/240/240 of 240
+ChiplessLRS blind decode + CRC + hop and field checks: 1920/1920 clean
+v4 hop, OTA, CRC and all 43 waveform segments: 1920 packets matched
+CRSF resync, corruption, telemetry nonce, acknowledgement and chirp direction passed

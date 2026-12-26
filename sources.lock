@@ -1,0 +1,12 @@
+ChiplessLRS https://github.com/HoarderSam/ChiplessLRS.git 4bc68f3bd149d2d458c58d5184c8b6714aebbc8f
+ExpressLRS https://github.com/ExpressLRS/ExpressLRS.git ae3e588bd24490777c651413b37b9572468883c5
+ExpressLRS-Hardware https://github.com/ExpressLRS/ExpressLRS-Hardware.git 98b4ce0eea727e9da4fd2483aed0ebae0b6561d8
+NoModem https://github.com/jonathanmuller/NoModem 9d2c0de44b8a285ef93622aacff0a7deec94aa25
+c3-elrs-rx https://github.com/misaelzapata/c3-elrs-rx.git b18f31ffdda6eed6e8600cfdb335d8ae21216dfe
+elrs-sdr-tx-esp32c5 https://github.com/a2chub/elrs-sdr-tx-esp32c5 65286c619c1efa6b2a251c16d9a66c7f63be3550
+elrs3 https://github.com/ExpressLRS/ExpressLRS b61c9e24305b2f80046a5e0b3c4edf56c4f059a3
+esp-idf https://github.com/espressif/esp-idf 051e4c4eb20346e043cdd47bc388fde75ff8af63
+esp-sdr https://github.com/ESPARGOS/esp-sdr.git 3ab3b65bb62f2d9427ee33c2c3b627427e729294
+esp32-s3-elrs-receiver https://github.com/villimikko/esp32-s3-elrs-receiver f4dd4d6b012d3644190cdb3b394516d156373984
+esp32-sdr-trx https://github.com/jochenhammes/esp32-sdr-trx 6de35a5138c8f6d7bf6af2b6c8dd0c99342e72f0
+grin_fly_sky https://github.com/sergegrin/grin_fly_sky 068262e8dc5a08bdb8ded856081782d554f6c4cc

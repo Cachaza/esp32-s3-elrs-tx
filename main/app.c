@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "link.h"
+#include "wave.h"
+#include "handset.h"
+#include "esp_cpu.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include <stdio.h>
+#include <string.h>
+#include <errno.h>
+
+#if BENCH_RF
+#include "esp_sdr/esp_sdr.h"
+#include "telemetry.h"
+// NoModem private driver state. Only the pinned bench task owns the radio.
+extern int32_t esp_sdr_fofs_khz;
+extern bool esp_sdr_turn_retune;
+_Static_assert(SEAM * 6 == ESP_SDR_SEAM_CYCLES && WORDS <= ESP_SDR_SAMPLES_MAX, "Check DAC timings");
+#else
+// Match the three 64 KiB banks in the RF build without linking a radio driver.
+#include "heap_memory_layout.h"
+SOC_RESERVE_MEMORY_REGION(0x3fcb0000, 0x3fce0000, dry_banks);
+#endif
+enum { CPU = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ, CYCLES_PER_SAMPLE = CPU / 40,
+       BANK_CYCLES = STRIDE * CYCLES_PER_SAMPLE, SLOTS = 4 * HOPS,
+       // The stream re-arms 20 us before its trigger, masks 10 us early,
+       // and reserves one more us for returning from the callback.
+       DEADLINE = BANK_CYCLES - 31 * CPU };
+_Static_assert(CPU == 240, "NoModem timing requires a 240 MHz CPU");
+static wave_t wave;
+static link_t link_state;
+static uint32_t *banks[3];
+static uint32_t worst, misses, fills, completed;
+static inline uint32_t now(void) { return esp_cpu_get_cycle_count(); }
+
+static void fill(unsigned k) {
+    uint32_t begin = now();
+    wave_bank(&wave, k, banks[k%3]);
+    uint32_t duration = now() - begin;
+    if (duration > worst) worst = duration;
+    ++fills;
+    if (duration >= DEADLINE) ++misses;
+}
+
+#if BENCH_RF
+static enum esp_sdr_tx_slot next_bank(void *arg, uint32_t k, uint32_t deadline) {
+    if (k + 1 == BANKS || misses) return ESP_SDR_TX_SLOT_STOP;
+    fill(k + 1);
+    if ((int32_t)(deadline - now()) <= 0) ++misses;
+    return misses ? ESP_SDR_TX_SLOT_STOP : ESP_SDR_TX_SLOT_PLAY;
+}
+
+// NoModem phy10_ul uses this faster settle for cached uplink retunes.
+enum { TX_SETTLE_US = 125 };
+static int32_t min_lead;
+static unsigned setup_max, close_max;
+static int prepare_radio(void) {
+    min_lead = INT32_MAX;
+    setup_max = close_max = 0;
+    int r = esp_sdr_init();
+    if (r) return r;
+    if (link_state.telemetry) {
+        r = esp_sdr_rx_set_gain(63); // same fixed gain as the S3 receiver fixture
+        if (r) return r;
+    }
+    esp_sdr_fofs_khz = 400;
+    esp_sdr_fastlock_reset();
+    esp_sdr_fastlock_enable(1);
+    for (unsigned mhz = 2396; mhz < 2480; ++mhz) {
+        r = esp_sdr_set_freq(mhz);
+        if (r) return r;
+    }
+    // Returning to idle RX needs no retune. No receive samples are consumed.
+    esp_sdr_fastlock_set_settle(TX_SETTLE_US);
+    esp_sdr_turn_retune = false;
+    return esp_sdr_tx_set_gain(0);
+}
+
+static int fire(uint32_t target) {
+    const size_t counts[] = {WORDS, WORDS, WORDS};
+    struct esp_sdr_tx_stream_stats stats;
+
+    int32_t lead = (int32_t)(target - now());
+    if (lead < min_lead) min_lead = lead;
+    int r = esp_sdr_tx_fire_stream(counts, target, next_bank, NULL, &stats);
+    uint32_t t = now();
+    esp_sdr_fastlock_set_settle(0);
+    esp_sdr_tx_loop_end();
+    esp_sdr_fastlock_set_settle(TX_SETTLE_US);
+    unsigned close = now()-t;
+    if (close > close_max) close_max = close;
+    if (r) return r;
+    return stats.played == BANKS && !stats.late && !stats.skipped ? 0 : -ETIME;
+}
+#endif
+
+static int run(bool transmit, bool live, bool fixture, bool drop) {
+    worst = misses = fills = completed = 0;
+    for (unsigned i = 0; i < 3; ++i) {
+#if BENCH_RF
+        size_t capacity;
+        banks[i] = esp_sdr_tx_loop_buf(i, &capacity);
+        if (!banks[i] || capacity < WORDS) return -ENOSPC;
+#else
+        banks[i] = (uint32_t *)(0x3fcd0000u - i*0x10000u);
+#endif
+    }
+    wave_init(&wave, link_state.uid[3] & 1);
+#if BENCH_RF
+    if (transmit) {
+        int r = prepare_radio();
+        if (r) return r;
+    }
+#endif
+    if (fixture) fixture_start(drop);
+    input_t in = {0};
+    for (int i = 0; i < CHANNELS; ++i) in.rc.ch[i] = 992;
+    // Use the same setup window on the first frame as between frames.
+    uint32_t target = now() + SLOT_US * CPU - BANKS * BANK_CYCLES;
+    for (unsigned slot = 1; slot <= SLOTS; ++slot, target += SLOT_US * CPU) {
+        if (live) {
+            if (!handset_fresh(&in))
+                return -ENODATA;
+        } else {
+            // Alternating endpoints on CH1, once per 80-channel block.
+            in.rc.ch[0] = ((slot-1) / 320) & 1 ? 1811 : 172;
+        }
+        in.rc.ch[2] = in.rc.ch[4] = 172; // no throttle or arm in this fixture
+#if BENCH_RF
+        if (link_state.telemetry) link_state.ack = telemetry_ack();
+        if (link_state.telemetry && slot % TLM_DENOM == 0) {
+            int r = telemetry_capture(slot,target);
+            if (r) return r;
+            continue;
+        }
+#endif
+        uint8_t d[8];
+        packet(&link_state, slot, &in.rc, d);
+        wave_packet(&wave, d);
+#if BENCH_RF
+        if (transmit) {
+            // End of the previous stream returned all three banks to the CPU.
+            // Prepare before starting the RF front end to shorten carrier time.
+            fill(0);
+            if (misses) return -ETIME;
+            unsigned mhz = 2400 + channel(&link_state, slot);
+            uint32_t t = now();
+            int r = esp_sdr_tx_loop_begin_on(ESP_SDR_RATE_40MSPS, mhz);
+            if (r) return r;
+            unsigned setup = now()-t;
+            if (setup > setup_max) setup_max = setup;
+            r = fire(target);
+            if (r) return r;
+        } else
+#endif
+        {
+            fill(0);
+            // Reserve the measured setup+close maxima (66260+11374 cycles)
+            // and the 10 us driver arming lead from fixture2.
+            if ((int32_t)(target-now()) < 66260+11374+10*CPU) ++misses;
+            for (unsigned k = 1; k < BANKS; ++k) {
+                uint32_t at = target + (k-1)*BANK_CYCLES;
+                while ((int32_t)(at-now()) > 0) {}
+                fill(k);
+                if ((int32_t)(now() - at) >= DEADLINE) ++misses;
+            }
+            while ((int32_t)(target + BANKS*BANK_CYCLES - now()) > 0) {}
+        }
+        ++completed;
+    }
+    return misses ? -ETIME : 0;
+}
+
+static bool hex(const char *s, uint8_t *out, unsigned n) {
+    if (strlen(s) != 2*n) return false;
+    for (unsigned i = 0; i < 2*n; ++i) {
+        int c = s[i];
+        if (c >= '0' && c <= '9') c -= '0';
+        else if (c >= 'a' && c <= 'f') c -= 'a'-10;
+        else return false;
+        if (!(i&1)) out[i/2] = c << 4;
+        else out[i/2] |= c;
+    }
+    return true;
+}
+
+static void command(char *s) {
+    uint8_t uid[4], bytes[RC_LEN];
+    input_t in;
+    if (!strcmp(s,"STATUS")) {
+        bool have = handset_fresh(&in);
+        printf("STATUS rf_build=%d uart=%s", BENCH_RF,
+               have ? "fresh" : "stale");
+        if (have) for (int i = 0; i < CHANNELS; ++i) printf(" %u", in.rc.ch[i]);
+        puts("");
+    } else if (!strcmp(s,"INVERT 1") || !strcmp(s,"INVERT 0")) {
+        handset_invert(s[7]=='1');
+        puts("OK");
+#if !BENCH_RF
+    } else if (!strcmp(s,"PADTEST DISCONNECTED")) {
+        fixture_pad();
+    } else if (!strncmp(s,"LOOP ",5) && hex(s+5,bytes,sizeof(bytes))) {
+        fixture_once(bytes);
+    } else if (!strncmp(s,"WAVE ",5) && hex(s+5,bytes,8)) {
+        wave_init(&wave,true);
+        wave_packet(&wave,bytes);
+        uint32_t *buf = (uint32_t *)0x3fcd0000;
+        printf("WAVE");
+        for (int k = 0; k < BANKS; ++k) {
+            wave_bank(&wave,k,buf);
+            uint32_t hash = 2166136261u;
+            for (int i = 0; i < WORDS; ++i) hash = (hash ^ buf[i]) * 16777619u;
+            printf(" %08lx",hash);
+        }
+        puts("");
+#endif
+    } else if (!strncmp(s,"RC ",3) && hex(s+3,bytes,sizeof(bytes))) {
+        parser_t p = {0};
+        for (unsigned i = 0; i < RC_LEN; ++i) {
+            if (!crsf_push(&p, bytes[i], &in.rc)) continue;
+            printf("RC");
+            for (int j = 0; j < CHANNELS; ++j) printf(" %u", in.rc.ch[j]);
+            puts("");
+            return;
+        }
+        puts("BAD RC");
+    } else {
+        bool tx = false, live = false, tlm = false;
+        bool fixture = false, drop = false, radio = false;
+        const char *id = NULL;
+        if (!strncmp(s,"DROP ",5)) { live = fixture = drop = true; id = s+5; }
+        if (!strncmp(s,"DRY ",4)) id = s+4;
+        if (!strncmp(s,"UART ",5)) { id = s+5; live = true; }
+#if BENCH_RF
+        if (!strncmp(s,"SHIELDED FIXTURE 4 ",19)) { tx = tlm = live = fixture = true; id = s+17; }
+        if (!strncmp(s,"SHIELDED RADIO 4 ",17)) { tx = tlm = live = radio = true; id = s+15; }
+        if (!strncmp(s,"SHIELDED TLM 4 ",15)) { tx = tlm = true; id = s+13; }
+        if (!strncmp(s,"SHIELDED TEST ",14)) { tx = true; id = s+14; }
+        if (!strncmp(s,"SHIELDED UART ",14)) { tx = live = true; id = s+14; }
+#endif
+        if (!id || (id[0] != '3' && id[0] != '4') || id[1] != ' ' ||
+            !hex(id+2,uid,4) || !(uid[0]|uid[1]|uid[2]|uid[3])) {
+            puts("INVALID");
+            return;
+        }
+        link_init(&link_state,uid,id[0]-'0');
+        link_state.telemetry = tlm;
+#if BENCH_RF
+        if (tlm) telemetry_begin(&link_state);
+#endif
+        int64_t start = esp_timer_get_time();
+        handset_return(radio);
+        int r = run(tx,live,fixture,drop);
+        handset_return(false);
+        if (fixture) fixture_stop();
+#if BENCH_RF
+        if (tlm) telemetry_report();
+        if (tx) printf("CYCLES setup_max=%u close_max=%u min_lead=%ld\n",setup_max,close_max,min_lead);
+#endif
+        // A second queued command must not launch another cycle.
+        while (getchar() != EOF) {}
+        clearerr(stdin);
+        vTaskDelay(1);
+        printf("RESULT tx=%d rc=%d frames=%lu fills=%lu misses=%lu worst_cycles=%lu budget=%d us=%lld\n",
+               tx,r,completed,fills,misses,worst,DEADLINE,esp_timer_get_time()-start);
+    }
+}
+
+static void console(void *arg) {
+    char line[sizeof("LOOP ")+2*RC_LEN];
+    unsigned used = 0;
+    bool bad = false;
+    for (;;) {
+        int c = getchar();
+        if (c == EOF) { clearerr(stdin); vTaskDelay(1); continue; }
+        if (c == '\r' || c == '\n') {
+            line[used] = 0;
+            if (bad) puts("INVALID");
+            else if (used) command(line);
+            used = 0;
+            bad = false;
+        } else if (c < 32 || c > 126 || used == sizeof(line)-1) bad = true;
+        else line[used++] = c;
+    }
+}
+
+void app_main(void) {
+    setvbuf(stdin, NULL, _IONBF, 0);
+    setvbuf(stdout, NULL, _IONBF, 0);
+    handset_init();
+#if BENCH_RF
+    telemetry_init();
+#endif
+    BaseType_t ok = xTaskCreatePinnedToCore(console,"bench",8192,NULL,5,NULL,1);
+    assert(ok == pdPASS);
+}

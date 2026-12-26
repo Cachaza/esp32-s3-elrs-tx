@@ -1,0 +1,21 @@
+RX TXOFF TXOK off
+RX TXHEAT? TXS heat temp=54 raw=40 on=0 amp=32
+RX TXRATE 27 TXOK rate
+RX TXN? TXS t=389238153 valid=2546 misses=791 fixed=0 fixtries=17 gain=63 rssi=0 resets=0 acks=0 tries=78 data=0 err=3 sync=0 reject=0 ratio=0 uplink=0 model=0/-1 rate=250
+RX TXLONG 1 TXOK long=1
+RX TXON TXOK on
+RX TXSERCH? TXS channels us 988 1500 988 1500 1000 1508 1508 1508 1508 1508 1508 1508 1500 1000 1500 1500 armed=0 power=0 team=1 mavlink=0 hybrid=0 hz=250
+RX TXSERCH? TXS channels us 2012 1500 988 1500 1000 1508 1508 1508 1508 1508 1508 1508 1500 1000 1500 1500 armed=0 power=0 team=1 mavlink=0 hybrid=0 hz=250
+RX TXSERCH? TXS channels us 988 1500 988 1500 1000 1508 1508 1508 1508 1508 1508 1508 1500 1000 1500 1500 armed=0 power=0 team=1 mavlink=0 hybrid=0 hz=250
+TX E (2384) esp_timer: Task is already initialized
+TX I (2384) phy_init: phy_version 712,87e8c20e,Apr 13 2026,18:51:10
+TX I (2423) esp_sdr: receiver ready, bank 0x3fcd0000
+TX FIXTURE sent=768
+TX TLM captures=60 valid=40 stats=40 peak=2047 filter_cycles=144827 start_us=-479 rssi=-75 lq=98 snr_q4=112
+TX CYCLES setup_max=63992 close_max=9870 min_lead=22631
+TX RESULT tx=1 rc=0 frames=900 fills=8100 misses=0 worst_cycles=41390 budget=81318 us=4190774
+RX TXN? TXS t=393507404 valid=3296 misses=809 fixed=0 fixtries=21 gain=63 rssi=-75 resets=0 acks=0 tries=118 data=0 err=3 sync=2 reject=0 ratio=16 uplink=0 model=-1/-1 rate=250
+RX TXW? TXS why t=393511158 matched=1 match=2 reject=0 inhibited=0 cand=121 planned=118 tries=118 rc=748 last=959 rcslot=959 sync=641 good=60 after=1 wait=0 badsync=0,0,0,0 uidok=0 idx=0 rssi=-75 snrq=112 lat=0 gap=0
+RX TXACQ? TXS acq phase=1 locked=1 stage=2 sfd=4 acq=8 resets=3 synclocks=0 caps=24064 inphase=37 tries=36 found=36 payload=33 got=3330 crc=3309 valid=3296 t=393515413
+RX TXOFF TXOK off
+RX TXHEAT? TXS heat temp=52 raw=38 on=0 amp=32

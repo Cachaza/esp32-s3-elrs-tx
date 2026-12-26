@@ -1,0 +1,5 @@
+TX E (7691) esp_timer: Task is already initialized
+TX I (7691) phy_init: phy_version 712,87e8c20e,Apr 13 2026,18:51:10
+TX I (7738) esp_sdr: receiver ready, bank 0x3fcd0000
+TX RESULT tx=1 rc=-62 frames=0 fills=1 misses=0 worst_cycles=41362 budget=81318 us=334340
+HOPEND 0 0 0 0 0 6029 0 0 0 0

@@ -1,0 +1,25 @@
+#!/bin/bash
+# Check the archived measurements offline. Never opens a device.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+logs=docs/evidence
+mkdir -p .local
+cc -std=gnu11 -O2 -Wall -Wextra -Werror -Imain tests/capture.c main/link.c -o .local/capture
+for name in bench2 bench3; do
+    python3 scripts/check_log.py v3 "$logs/$name.log"
+    .local/capture < "$logs/$name.log"
+done
+python3 scripts/check_log.py v4 "$logs/v4-1.log"
+for name in tlm3 fixture1; do
+    python3 scripts/check_log.py stats "$logs/$name.log"
+done
+for name in fixture2 fixture3 fixture4; do
+    python3 scripts/check_log.py fixture "$logs/$name.log"
+done
+# Regression: a clean TX scheduler alone cannot establish telemetry reception.
+for failed in bench1 tlm1 tlm2; do
+    if python3 scripts/check_log.py stats "$logs/$failed.log" >/dev/null 2>&1; then
+        echo "Unexpected acceptance of $failed" >&2
+        exit 1
+    fi
+done

@@ -1,0 +1,20 @@
+STATUS rf_build=0 uart=stale
+INVALID
+INVALID
+INVALID
+OK
+PAD invert=0 bytes=12 match=1 released=1 us=355
+OK
+PAD invert=1 bytes=12 match=1 released=1 us=349
+RC 0 1 172 1811 992 993 191 1792 255 256 511 512 1023 1024 1984 2047
+BAD RC
+LOOP 26 26
+STATUS rf_build=0 uart=fresh 0 1 172 1811 992 993 191 1792 255 256 511 512 1023 1024 1984 2047
+LOOP 26 26
+STATUS rf_build=0 uart=stale
+RESULT tx=0 rc=-61 frames=0 fills=0 misses=0 worst_cycles=0 budget=81318 us=189931
+WAVE 5c6fec34 f9d5f608 46682d04 3e388eea 4b1fbdd5 6a39c1db 5cf29419 2b6a6853 c5850fc7
+FIXTURE sent=256
+RESULT tx=0 rc=-61 frames=323 fills=2907 misses=0 worst_cycles=38790 budget=81318 us=1490894
+RESULT tx=0 rc=0 frames=960 fills=8640 misses=0 worst_cycles=38791 budget=81318 us=4029922
+RESULT tx=0 rc=0 frames=960 fills=8640 misses=0 worst_cycles=38790 budget=81318 us=4029880
