@@ -100,11 +100,27 @@ static const uint8_t vectors[2][RC_LEN] = {
 
 static void simulator(void *arg) {
     for (;;) {
-        unsigned blocks = ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+        fixture_mode_t mode = ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+        unsigned blocks = mode == FIX_DROP ? 1 : 3;
         TickType_t tick = xTaskGetTickCount();
         const unsigned block = 80*4*SLOT_US/(RADIO_MS*1000);
         for (unsigned n=0; generating && n < blocks*block; ++n) {
-            uart_write_bytes(PORT,vectors[(n/block)&1],RC_LEN);
+            // The fixture RX generally needs the second sync to enable its
+            // channel updates. Center transitions between sync opportunities.
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+            const uint8_t *frame = vectors[n>=3*block/2 && n<5*block/2];
+#else
+            const uint8_t *frame = vectors[(n/block)&1];
+#endif
+#if !BENCH_RF
+            uint8_t broken[RC_LEN];
+            if ((mode == FIX_BAD_CRC && n >= block) || (mode == FIX_ALTERNATE && (n&1))) {
+                memcpy(broken,frame,RC_LEN);
+                broken[RC_LEN-1] ^= 1;
+                frame = broken;
+            }
+#endif
+            uart_write_bytes(PORT,frame,RC_LEN);
             ++sent;
             xTaskDelayUntil(&tick,pdMS_TO_TICKS(RADIO_MS));
         }
@@ -112,13 +128,13 @@ static void simulator(void *arg) {
     }
 }
 
-void fixture_start(bool drop) {
+void fixture_start(fixture_mode_t mode) {
     ESP_ERROR_CHECK(uart_set_loop_back(PORT,true));
     vTaskDelay(2);
     xQueueReset(latest);
     sent = 0;
     generating = true;
-    xTaskNotify(generator,drop ? 1 : 3,eSetValueWithOverwrite);
+    xTaskNotify(generator,mode,eSetValueWithOverwrite);
     input_t in;
     xQueuePeek(latest,&in,pdMS_TO_TICKS(RADIO_MS*2));
 }
@@ -132,11 +148,11 @@ void fixture_stop(void) {
     printf("FIXTURE sent=%u\n",atomic_load(&sent));
 }
 
-void fixture_once(const uint8_t *bytes) {
+void fixture_once(const uint8_t *bytes, unsigned len) {
     ESP_ERROR_CHECK(uart_set_loop_back(PORT,true));
     vTaskDelay(2);
     unsigned before = byte_count;
-    int n = uart_write_bytes(PORT,bytes,RC_LEN);
+    int n = uart_write_bytes(PORT,bytes,len);
     ESP_ERROR_CHECK(uart_wait_tx_done(PORT,portMAX_DELAY));
     vTaskDelay(2);
     ESP_ERROR_CHECK(uart_set_loop_back(PORT,false));

@@ -201,16 +201,21 @@ static void handset_frames() {
     }
     printf("v%d handset frames: %u parsed or rejected as expected\n", ELRS, FRAMES);
 #if ELRS == 4
-    // TXModuleEndpoint.cpp also takes a 25-byte body whose last byte carries the arm
-    // switch. Report what link.c does with one. This is a feature gap, not an OTA mismatch.
-    uint8_t f[RC_LEN + 1] = {CRSF_ADDRESS_CRSF_TRANSMITTER, CRSF_FRAME_SIZE(sizeof(crsf_channels_t) + 1),
-                             CRSF_FRAMETYPE_RC_CHANNELS_PACKED};
-    f[26] = crc.calc(f + 2, 24);
-    bool taken = false;
-    p = {};
-    for (uint8_t b : f) taken |= crsf_push(&p, b, &out);
-    printf("%s: RC frame with v4 arming status byte %s by link.c\n",
-           taken ? "NOTE" : "GAP", taken ? "accepted" : "ignored");
+    // TXModuleEndpoint.cpp accepts a trailing status byte. Arming is
+    // deliberately disabled in the bench application regardless of the byte.
+    uint8_t f[RC_MAX] = {CRSF_ADDRESS_CRSF_TRANSMITTER, CRSF_FRAME_SIZE(sizeof(crsf_channels_t) + 1),
+                         CRSF_FRAMETYPE_RC_CHANNELS_PACKED};
+    for (unsigned status=0; status<256; status++) {
+        f[25] = status;
+        f[26] = crc.calc(f + 2, 24);
+        for (int bad=0;bad<=1;bad++) {
+            f[25] ^= bad;
+            for (unsigned i=0;i<sizeof(f);i++)
+                CHECK(crsf_push(&p,f[i],&out)==(!bad && i==26), "status %u byte %u",status,i);
+            if (!bad) for (auto v:out.ch) CHECK(!v,"unexpected channel %u",v);
+        }
+    }
+    puts("v4 extended CRSF: 256 status bytes accepted and 256 corrupted frames rejected");
 #endif
 }
 

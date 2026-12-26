@@ -45,9 +45,9 @@ The UIDs include zero and all-ones bytes, sign bits, both IQ parities and random
 
 ## Differences and gaps
 
-No over-the-air mismatch was found. These points remain:
+The compared packet bytes matched. These tests run without RF.
 
-- **4.x arming status byte.** ExpressLRS 4.x also accepts an RC frame with one extra byte that carries the arm switch. `crsf_push` ignores that frame, so a handset sending it counts as missing input. The test prints this as `GAP`.
+- **4.x arming status byte.** The parser validates the optional byte as part of the frame CRC and ignores its value. All 256 byte values passed and all 256 corrupted frames were rejected. CH3 and CH5 remain clamped on the bench.
 - **Transmit power.** `link.c` always sends zero. The ExpressLRS side is set to zero to match.
 - **Sync timing.** `link.c` sends one sync on slot 1 of every visit to the sync channel. ExpressLRS chooses sync slots by elapsed time and connection state. The test asks ExpressLRS for a sync at the same slot, so contents are compared but the choice of slot is not.
 - **3.x telemetry.** `link.c` has none. It ignores the acknowledgment flag for 3.x.
@@ -55,3 +55,10 @@ No over-the-air mismatch was found. These points remain:
 - **Receiver interrupt order.** The test calls the nonce, hop and reply steps in the order used by the ExpressLRS interrupt handlers. The handlers themselves are not run.
 - **Not covered:** model match, binding, uplink data packets, other rates and switch modes, telemetry ratios other than off and 1:16, Gemini and diversity.
 - **Outside this test:** LoRa modulation, IQ direction, real timing, RF, and the task code in `main/app.c`, `main/handset.c` and `main/telemetry.c`.
+
+
+## Stock rate scan
+
+The [4.x host model](../tests/upstream/rx.cpp) uses the upstream SX1280 rate table and integer dwell rule from [rx_main.cpp](https://github.com/ExpressLRS/ExpressLRS/blob/ae3e588bd24490777c651413b37b9572468883c5/src/src/rx_main.cpp). In a nominal disconnected ten-rate scan, the dwell at 250 Hz is 1,408 ms out of 13,435 ms. Only 3,968 of the 13,435 possible starting milliseconds overlap a sync instant at 0, 1,280 or 2,560 ms. This counts opportunities, not successful connections. A selected startup rate can be held longer. Loop overhead, phase corrections, tentative lock, reboots, sync airtime and scan extensions are outside the model. The same rate table gives disconnect and tentative timeouts of 3,000 and 2,500 ms. Neither predicts the flight controller's response to a loss of control.
+
+[Recorded sanitizer and mutation test](evidence/validation/upstream.log)

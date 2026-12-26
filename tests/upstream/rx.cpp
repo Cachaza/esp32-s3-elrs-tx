@@ -263,6 +263,41 @@ static void acknowledgements(unsigned uids) {
 }
 #endif
 
+#if ELRS == 4
+// Deliberately idealized scan model. Read the actual SX1280 table and
+// use the nominal dwell formula in rx_main.cpp, without loop overhead.
+// Exposure to a sync opportunity alone cannot establish connection.
+static void scan_model() {
+    unsigned cycle = 0, dwell = 0;
+    for (unsigned i=0; i<RATE_MAX; ++i) {
+        const auto *rate = get_elrs_airRateConfig(i);
+        unsigned ms = 11u * FHSSgetChannelCount() * rate->FHSShopInterval * rate->interval / 10000;
+        cycle += ms;
+        if (i == rate_250()) dwell = ms;
+    }
+    CHECK(cycle > dwell && dwell > 0, "missing scan table");
+    link_t link;
+    power_on(&link,0);
+    uint8_t bytes[8];
+    rc_t channels = {};
+    unsigned visible = 0;
+    // Rotate the scan so the dwell at the target rate starts at phase 0.
+    for (unsigned phase=0;phase<cycle;phase++) {
+        for (unsigned n=1;n<=4*HOPS;n++) {
+            if (n%4 != 1 || channel(&link,n)!=link.hop[0]) continue;
+            packet(&link,n,&channels,bytes);
+            if ((bytes[0]&3)==2 && (phase+(n-1)*SLOT_US/1000)%cycle<dwell) {
+                ++visible;
+                break;
+            }
+        }
+    }
+    const auto *perf=get_elrs_RFperfParams(rate_250());
+    printf("v4 nominal SX1280 scan: %u rates, %u ms cycle, %u ms at 250 Hz, %u/%u starting phases see sync, disconnect after >%u ms, tentative timeout >%u ms\n",
+           unsigned(RATE_MAX),cycle,dwell,visible,cycle,perf->DisconnectTimeoutMs,perf->RxLockTimeoutMs);
+}
+#endif
+
 int main() {
     set_rate();
     sessions(256);
@@ -270,5 +305,6 @@ int main() {
     DataDlSender.setMaxPackageIndex(ELRS4_DATA_DL_MAX_PACKAGES);
     DataUlReceiver.setMaxPackageIndex(ELRS_MSP_MAX_PACKAGES);
     acknowledgements(256);
+    scan_model();
 #endif
 }

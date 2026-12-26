@@ -6,6 +6,7 @@ from math import ceil
 from pathlib import Path
 import re
 import struct
+from statistics import median
 from contextlib import redirect_stdout
 from io import StringIO
 from check_log import check
@@ -22,7 +23,7 @@ def require(test, message):
         raise ValueError(message)
 
 
-def verify_payload(data, slot):
+def verify_payload(data, slot, late):
     sync = slot in (1,321,641)
     crc = 0x5679 ^ 0x400 ^ (0 if sync else slot & 255)
     for value in bytes([data[0] & 3])+data[1:7]:
@@ -39,16 +40,27 @@ def verify_payload(data, slot):
     index = (slot+((slot//8)&1))%8
     require(data[0]&3 == 0 and bits >> 10 == 256+(767<<20) and
             data[6]&0xbf == switches[index],f'RC fields at {slot}')
-    require(bits&1023 == (1023 if 321 < slot < 641 else 0), f'CH1 at {slot}')
+    high = 481 <= slot <= 800 if late else 321 < slot < 641
+    require(bits&1023 == (1023 if high else 0), f'CH1 at {slot}')
 
 
-def analyze(path):
+def analyze(path, manifest=None, quarantine=False):
     text = path.read_text()
     def rows(prefix):
         return [dict(re.findall(r'(\w+)=(-?\d+)',l)) for l in text.splitlines() if l.startswith(prefix+' ')]
     def one(prefix):
         row, = rows(prefix)
         return {k:int(v) for k,v in row.items()}
+    late = 'pattern=late' in text
+    if manifest:
+        hashes = {Path(file).name:digest for digest,file in
+                  (line.split() for line in manifest.read_text().splitlines())}
+        tx, = re.findall(r'^TX BUILD elf=(\w+) ',text,re.M)
+        if 'build-rx4-trace/' in manifest.read_text():
+            rx, = re.findall(r'^RX TRACE BUILD TXS elf=(\w+)$',text,re.M)
+            require(late and tx==hashes['s3link.elf'] and rx==hashes['esp_sdr.elf'],'ELF mismatch')
+        else:
+            require(not late and tx==hashes['s3link.elf'][:9],'legacy TX ELF mismatch')
     result = one('TX RESULT')
     require(result['rc']==0 and result['frames']==900 and result['misses']==0,'incomplete schedule')
     require('RX TXOFF TXOK off\nRX TXDEMO 0 TXOK demo=0\nRX TXHEAT?' in text and
@@ -72,9 +84,18 @@ def analyze(path):
     require(len(packets)==one('RX TRACE STOP')['records']==delta['valid'],'trace count')
     require(len(ages)==960 and all(bool(v)==bool((i+1)%16) for i,v in enumerate(ages)), 'age slots')
     slots, jitter, latency, decode = [], [], [], []
+    sync = None
+    ordinary, before_reply, warm, age_rc = [], [], [], []
+    unmapped = 0
     for stamp,done,nonce,hop,data in packets:
-        n = SLOTS[nonce,hop]
-        verify_payload(data,n)
+        n = SLOTS.get((nonce,hop))
+        if n is None:
+            require(quarantine and not slots, f'{path}: wrong acquisition hop for nonce {nonce}, hop {hop}')
+            unmapped += 1
+            continue
+        verify_payload(data,n,late)
+        if sync is None and data[0]&3 == 2:
+            sync = n
         if slots:
             require(n>slots[-1], 'nonmonotonic trace')
             jitter.append(abs(((stamp-prev)&MASK)-(n-slots[-1])*4000))
@@ -83,7 +104,22 @@ def analyze(path):
         if data[0]&3 == 0:
             interval = (done-stamp)&MASK
             decode.append(interval)
+            age_rc.append(ages[n-1])
             latency.append(ages[n-1]+SFD_US+interval)
+            # Classify by observable slot position. No internal decoder-mode flag.
+            if sync and n%16 == 15:
+                before_reply.append(latency[-1])
+            elif len(slots)<=40:
+                warm.append(latency[-1])
+            elif sync:
+                ordinary.append(latency[-1])
+    if unmapped:
+        require(slots,'no anchor for quarantined records')
+        for stamp,_,nonce,hop,data in packets[:unmapped]:
+            inferred = slots[0]-round(((packets[unmapped][0]-stamp)&MASK)/4000)
+            require(inferred in SLOTS.values() and inferred%256==nonce,'acquisition nonce')
+            verify_payload(data,inferred,late)
+            print(f'{path}: excluded inferred slot {inferred}, RX hop {hop}, expected {inferred//4}')
     got = set(slots)
     opportunities = sorted(n for n in SLOTS.values() if slots and n>=slots[0])
     longest = max((len(list(group)) for missing,group in groupby(n not in got for n in opportunities)
@@ -94,39 +130,52 @@ def analyze(path):
         verdict = 'pass'
     except ValueError as exc:
         verdict = str(exc).split(': ',1)[-1]
-    return dict(gain=gain,first=(slots[0]-1)*4 if slots else None,rx=len(slots),
+    return dict(gain=gain,unmapped=unmapped,peak=t['peak'],sync_ms=(sync-1)*4 if sync else None,first=(slots[0]-1)*4 if slots else None,rx=len(slots),
                 post=len(opportunities),gap=longest,reply=t['valid'],tries=delta['tries'],
                 errors=delta['err'],stats=t['stats'],battery=t['crsf'],acks=delta['acks'],
                 cpu0=100*(1-p['idle0']/p['us']),cpu1=100*(1-p['idle1']/p['us']),
                 heap=p['heap'],low=p['minheap'],stack=p['stack'],txC=p['temp10']/10,
                 rxC=int(rows('RX TXHEAT?')[-1]['temp']),lead=one('TX CYCLES')['min_lead']/240,
                 fill=result['worst_cycles']/240,filter=t['filter_cycles']/240,
-                check=verdict,jitter=jitter,latency=latency,decode=decode)
+                check=verdict,jitter=jitter,latency=latency,decode=decode,age_rc=age_rc,
+                ordinary=ordinary,before_reply=before_reply,warm=warm)
 
 
-def report(paths):
+def report(paths,manifest=None,quarantine=False):
+    print("CRC-selected locked RX packets only. Post and gap exclude acquisition.")
+    print("First and sync in ms from scheduled start. Latency estimates and SFD residuals in us.")
+    if not manifest: print("No image manifest supplied. Identity unchecked.")
+    elif 'build-rx4-trace/' not in manifest.read_text(): print("Legacy TX prefix only. RX identity unavailable.")
     groups = defaultdict(list)
     for path in paths:
-        r = analyze(path)
+        r = analyze(path,manifest,quarantine)
         print(path.name,*(f'{k}={v:.2f}' if isinstance(v,float) else f'{k}={v}'
                           for k,v in r.items() if not isinstance(v,list)))
         groups[r['gain']].append(r)
     for gain,runs in sorted(groups.items()):
-        print('gain',gain,'runs',len(runs),'fixture_pass',sum(r['check']=='pass' for r in runs))
-        for key in ('rx','post','tries','reply','errors','stats','battery','acks'):
+        print('gain',gain,'runs',len(runs),'structure_ok',sum(r['check']=='pass' for r in runs))
+        for key in ('rx','unmapped','post','tries','reply','errors','stats','battery','acks'):
             print(key,sum(r[key] for r in runs),end=' ')
         print()
-        for key in ('first','gap','cpu0','cpu1','heap','low','stack','txC','rxC','lead','fill','filter','jitter','latency','decode'):
+        for key in ('first','sync_ms','peak','gap','cpu0','cpu1','heap','low','stack','txC','rxC','lead','fill','filter','jitter','latency','decode','age_rc','ordinary','before_reply','warm'):
             values = [r[key] for r in runs if r[key] is not None]
             if values and isinstance(values[0],list):
                 values = [v for a in values for v in a]
             if values:
                 values.sort()
-                print(key,len(values),'min/median/p95/max',
-                      *(round(values[ceil(len(values)*q)-1],2) for q in (1/len(values),.5,.95,1)))
+                if len(values)<20:  # fewer than one observation in the upper 5%
+                    print(key, 'sorted', [round(v,2) for v in values])
+                else:
+                    print(key,len(values),'min/median/p95/max',
+                          *(round(v,2) for v in (values[0],median(values),
+                                                values[ceil(.95*len(values))-1],values[-1])))
 
 
 if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('logs',nargs='+',type=Path)
-    report(parser.parse_args().logs)
+    parser.add_argument('--manifest',type=Path)
+    parser.add_argument('--quarantine',action='store_true',
+                        help='report and exclude invalid leading hop metadata after nonce and CRC checks')
+    args = parser.parse_args()
+    report(args.logs,args.manifest,args.quarantine)

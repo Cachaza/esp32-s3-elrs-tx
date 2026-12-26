@@ -17,6 +17,7 @@
 // i.e. 472 us before our slot. The two alignment symbols are at +966 us.
 // Retain 1.6 ms from +750 us: both aligners and >= 11 data symbols, plus
 // about 1.65 ms left for filtering and preparing the next uplink.
+// Measured profile filter maxima were ~0.82 ms in the gain sweep.
 enum { START_US = 750, SPAN_US = 1600, RATE = 16, COUNT = SPAN_US * RATE,
        REPLIES = 4*HOPS / TLM_DENOM };
 static iq16_t iq[COUNT/CHANNEL_DECIMATION];
@@ -48,14 +49,11 @@ static void decode(void *arg) {
             if (len) {
                 memcpy(received,frame,len);
                 received_len = len;
-                handset_data(frame,len);
             }
+            handset_reply(f.data,frame,len);
             ++good;
             if ((f.data[0]&3)==0) {
                 ++stats;
-                // LINKSTATS can also finish a sensor fragment. There is only
-                // one pending UART reply, so keep the completed sensor frame.
-                if (!len) handset_stats(f.data);
                 memcpy(last,f.data,8);
             }
             timing = start/(2*LORA_TIME_ONE) + START_US;

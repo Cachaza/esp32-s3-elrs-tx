@@ -15,6 +15,10 @@ The tests for [ExpressLRS 3.6.4](https://github.com/ExpressLRS/ExpressLRS/tree/b
 
 There's no continuous mode, on-air binding wizard, model match, handset configuration menu, dynamic power or listen-before-talk. [Check the signal and pinout](handset.md) before connecting a handset.
 
+### Testing a stock receiver
+
+Use a spare, unconnected 2.4 GHz receiver with matching major version, known UID and model match off. Start on 250 Hz and verify that the receiver is listening on that rate during a sync. A standard receiver in rate search can miss all three syncs in the 3.84 s burst. A no-lock run under unknown scan conditions is inconclusive. Record the initial state, firmware, start offset and first fresh channel output separately from packet loss after acquisition. See the [scan model](upstream.md#stock-rate-scan).
+
 ## Setup
 
 The build scripts were tested on an Apple Silicon Mac with Git, the Xcode command line tools, Bash and uv. The scripts fetch [these exact revisions](../sources.lock), install Python 3.12 tools in the project and set up ESP-IDF 6.1.1 under `.local/idf`. Allow several GB for IDF, submodules and builds. The scripts check for changes to tracked upstream files and patch separate copies of the receiver code under `.local`. Run `scripts/fetch.sh --references` only if you also want the survey repositories and PCB files.

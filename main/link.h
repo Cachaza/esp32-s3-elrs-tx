@@ -3,8 +3,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-enum { CHANNELS = 16, HOPS = 240, SLOT_US = 4000, RC_LEN = 26 };
-typedef struct { uint8_t bytes[RC_LEN], used; } parser_t;
+enum { CHANNELS = 16, HOPS = 240, SLOT_US = 4000, RC_LEN = 26, RC_MAX = RC_LEN+1 };
+typedef struct { uint8_t bytes[RC_MAX], used; } parser_t;
 typedef struct { uint16_t ch[CHANNELS]; } rc_t;
 typedef struct { uint8_t uid[4], hop[HOPS], version; bool telemetry, ack; } link_t;
 bool crsf_push(parser_t *p, uint8_t byte, rc_t *out);

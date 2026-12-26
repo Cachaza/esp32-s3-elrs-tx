@@ -11,6 +11,7 @@ def insert(name, marker, code):
 
 
 insert("clean_cmd.h", "static void rate_store(void)", """
+#include "esp_app_desc.h"
 // One record per possible uplink slot, including sync. Read after TXOFF.
 // t is the receiver's SFD estimate, done is when the decoder accepted it.
 typedef struct {
@@ -23,6 +24,13 @@ static bool tracing;
 """)
 
 insert("clean_cmd.h", '    if (!strcmp(l,"TXN?"))', """
+    if (!strcmp(l,"TRACE BUILD")) {
+        const uint8_t *hash=esp_app_get_description()->app_elf_sha256;
+        char id[65];
+        for (int i=0;i<32;++i) snprintf(id+2*i,3,"%02x",hash[i]);
+        ELRS_REPLY("TXS elf=%s\\n",id);
+        return;
+    }
     if (!strcmp(l,"TRACE START") || !strcmp(l,"TRACE STOP")) {
         bool start = !strcmp(l,"TRACE START");
         portENTER_CRITICAL(&dual.mux);
@@ -61,4 +69,28 @@ insert("elrs_cmd.h", "                        combo_record(d[0].payload,n_abs,t_
                                 memcpy(trace[i].payload,d[0].payload,8);
                             }
                         }
+""")
+
+# Use the receiver's own timeout and timer period. Never call out_load (NVS,
+# pin configuration) or ser_start. out_cfg stays zero throughout the fixture.
+insert("outputs.h", "static void out_tick(void *arg)", """
+static volatile unsigned trace_lost_ms;
+""")
+insert("outputs.h", "    if (lost && !out_lost) out_failsafes++;", """
+    if (lost && !out_lost) trace_lost_ms = out_clock()-out_ms;
+""")
+insert("command.h", "    (void)out_load;", """
+    const esp_timer_create_args_t trace_timer={.callback=out_tick,.name="trace"};
+    ESP_ERROR_CHECK(esp_timer_create(&trace_timer,&out_timer));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(out_timer,5000));
+""")
+insert("clean_cmd.h", '    if (!strcmp(l,"TRACE BUILD"))', """
+    if (!strcmp(l,"TRACE STATE")) {
+        portENTER_CRITICAL(&dual.mux);
+        unsigned updates=ser_packets, age=out_clock()-out_ms;
+        portEXIT_CRITICAL(&dual.mux);
+        ELRS_REPLY("TXS updates=%u age_ms=%u lost=%d trips=%u cutoff_ms=%u\\n",
+            updates,age,(int)out_lost,out_failsafes,trace_lost_ms);
+        return;
+    }
 """)

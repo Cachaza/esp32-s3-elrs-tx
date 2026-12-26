@@ -8,8 +8,16 @@ bool handset_fresh(input_t *in);
 void handset_invert(bool invert);
 void handset_stats(const uint8_t packet[8]);
 void handset_return(bool enabled);
-void fixture_start(bool drop);
+typedef enum { FIX_NORMAL=1, FIX_DROP, FIX_BAD_CRC, FIX_ALTERNATE } fixture_mode_t;
+void fixture_start(fixture_mode_t mode);
 void fixture_stop(void);
-void fixture_once(const uint8_t *bytes);
+void fixture_once(const uint8_t *bytes, unsigned len);
 void handset_data(const uint8_t *msg, unsigned len);
 void fixture_pad(void);
+
+// LINKSTATS can finish a sensor message. The single-entry reply queue
+// must receive only one write for that packet.
+static inline void handset_reply(const uint8_t packet[8], const uint8_t *frame, unsigned len) {
+    if (len) handset_data(frame,len);
+    else if ((packet[0]&3)==0) handset_stats(packet);
+}

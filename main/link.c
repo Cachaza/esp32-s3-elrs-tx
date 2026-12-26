@@ -18,10 +18,12 @@ bool crsf_push(parser_t *p, uint8_t byte, rc_t *out) {
     uint8_t *b = p->bytes;
     b[p->used++] = byte;
     while (p->used) {
-        if ((b[0] == 0xee || b[0] == 0xc8) && (p->used < 2 || b[1] == 24)
+        if ((b[0] == 0xee || b[0] == 0xc8) && (p->used < 2 || b[1] == RC_LEN-2 || b[1] == RC_MAX-2)
             && (p->used < 3 || b[2] == 0x16)) {
-            if (p->used < RC_LEN) return false;
-            if (crc8(b + 2, 23) == b[25]) {
+            if (p->used < 2 || p->used < b[1]+2) return false;
+            // Accept the optional CRSF status byte in the CRC. Only unpack the
+            // 16 channels. The bench never uses commanded arming (see run).
+            if (crc8(b + 2, b[1]-1) == b[b[1]+1]) {
                 uint32_t bits = 0;
                 unsigned n = 0, pos = 3;
                 for (int i = 0; i < CHANNELS; ++i) {

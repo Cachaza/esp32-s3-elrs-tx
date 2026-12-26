@@ -128,7 +128,7 @@ static int fire(uint32_t target) {
 }
 #endif
 
-static int run(bool transmit, bool live, bool fixture, bool drop) {
+static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode) {
     worst = misses = fills = completed = 0;
     for (unsigned i = 0; i < 3; ++i) {
 #if BENCH_RF
@@ -146,15 +146,20 @@ static int run(bool transmit, bool live, bool fixture, bool drop) {
         if (r) return r;
     }
 #endif
-    if (fixture) fixture_start(drop);
+    if (fixture) fixture_start(mode);
     input_t in = {0};
     for (int i = 0; i < CHANNELS; ++i) in.rc.ch[i] = 992;
     // Use the same setup window on the first frame as between frames.
     uint32_t target = now() + SLOT_US * CPU - BANKS * BANK_CYCLES;
     for (unsigned slot = 1; slot <= SLOTS; ++slot, target += SLOT_US * CPU) {
         if (live) {
-            if (!handset_fresh(&in))
+            if (!handset_fresh(&in)) {
+#if !BENCH_RF
+                if (fixture && in.at)
+                    printf("CUTOFF age_us=%lld slot=%u\n",esp_timer_get_time()-in.at,slot);
+#endif
                 return -ENODATA;
+            }
         } else {
             // Alternating endpoints on CH1, once per 80-channel block.
             in.rc.ch[0] = ((slot-1) / 320) & 1 ? 1811 : 172;
@@ -227,7 +232,7 @@ static bool hex(const char *s, uint8_t *out, unsigned n) {
 }
 
 static void command(char *s) {
-    uint8_t uid[4], bytes[RC_LEN];
+    uint8_t uid[4], bytes[RC_MAX];
     input_t in;
     if (!strcmp(s,"STATUS")) {
         bool have = handset_fresh(&in);
@@ -236,14 +241,17 @@ static void command(char *s) {
         if (have) for (int i = 0; i < CHANNELS; ++i) printf(" %u", in.rc.ch[i]);
         puts("");
     } else if (!strcmp(s,"BUILD")) {
-        char sha[65];
-        esp_app_get_elf_sha256(sha,sizeof sha);
-        printf("BUILD elf=%s",sha);
+        const uint8_t *hash = esp_app_get_description()->app_elf_sha256;
+        printf("BUILD elf=");
+        for (int i=0; i<32; ++i) printf("%02x",hash[i]);
 #if BENCH_RF
         printf(" rxgain=%d",rx_gain);
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+        printf(" pattern=late");
+#endif
 #endif
         puts("");
-#if BENCH_RF && CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+#if BENCH_RF
     } else if (!strncmp(s,"RXGAIN ",7) && strlen(s)==9 &&
                s[7]>='0' && s[7]<='9' && s[8]>='0' && s[8]<='9' &&
                10*(s[7]-'0')+(s[8]-'0') <= 63) {
@@ -257,8 +265,8 @@ static void command(char *s) {
 #if !BENCH_RF
     } else if (!strcmp(s,"PADTEST DISCONNECTED")) {
         fixture_pad();
-    } else if (!strncmp(s,"LOOP ",5) && hex(s+5,bytes,sizeof(bytes))) {
-        fixture_once(bytes);
+    } else if (!strncmp(s,"LOOP ",5) && (hex(s+5,bytes,RC_LEN) || hex(s+5,bytes,RC_MAX))) {
+        fixture_once(bytes,strlen(s+5)/2);
     } else if (!strncmp(s,"WAVE ",5) && hex(s+5,bytes,8)) {
         wave_init(&wave,true);
         wave_packet(&wave,bytes);
@@ -272,9 +280,9 @@ static void command(char *s) {
         }
         puts("");
 #endif
-    } else if (!strncmp(s,"RC ",3) && hex(s+3,bytes,sizeof(bytes))) {
+    } else if (!strncmp(s,"RC ",3) && (hex(s+3,bytes,RC_LEN) || hex(s+3,bytes,RC_MAX))) {
         parser_t p = {0};
-        for (unsigned i = 0; i < RC_LEN; ++i) {
+        for (unsigned i = 0; i < strlen(s+3)/2; ++i) {
             if (!crsf_push(&p, bytes[i], &in.rc)) continue;
             printf("RC");
             for (int j = 0; j < CHANNELS; ++j) printf(" %u", in.rc.ch[j]);
@@ -284,9 +292,14 @@ static void command(char *s) {
         puts("BAD RC");
     } else {
         bool tx = false, live = false, tlm = false;
-        bool fixture = false, drop = false, radio = false;
+        bool fixture = false, radio = false;
+        fixture_mode_t mode = FIX_NORMAL;
         const char *id = NULL;
-        if (!strncmp(s,"DROP ",5)) { live = fixture = drop = true; id = s+5; }
+        if (!strncmp(s,"DROP ",5)) { live = fixture = true; mode = FIX_DROP; id = s+5; }
+#if !BENCH_RF
+        if (!strncmp(s,"BADCRC ",7)) { live = fixture = true; mode = FIX_BAD_CRC; id = s+7; }
+        if (!strncmp(s,"LOSS ",5)) { live = fixture = true; mode = FIX_ALTERNATE; id = s+5; }
+#endif
         if (!strncmp(s,"DRY ",4)) id = s+4;
         if (!strncmp(s,"UART ",5)) { id = s+5; live = true; }
 #if BENCH_RF
@@ -313,7 +326,7 @@ static void command(char *s) {
         uint32_t idle0 = idle_time(0), idle1 = idle_time(1);
         uint32_t begin = esp_timer_get_time();
 #endif
-        int r = run(tx,live,fixture,drop);
+        int r = run(tx,live,fixture,mode);
         handset_return(false);
         if (fixture) fixture_stop();
 #if BENCH_RF
@@ -333,7 +346,7 @@ static void command(char *s) {
 }
 
 static void console(void *arg) {
-    char line[sizeof("LOOP ")+2*RC_LEN];
+    char line[sizeof("LOOP ")+2*RC_MAX];
     unsigned used = 0;
     bool bad = false;
     for (;;) {

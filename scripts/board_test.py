@@ -4,15 +4,15 @@ import re
 import time
 from serial import Serial
 
-def frame(channels):
+def frame(channels,status=b""):
     bits = sum(c << (11*i) for i, c in enumerate(channels))
-    body = b'\x16' + bits.to_bytes(22, 'little')
+    body = b'\x16' + bits.to_bytes(22, 'little') + status
     crc = 0
     for byte in body:
         crc ^= byte
         for _ in range(8):
             crc = ((crc << 1) ^ (0xd5 if crc & 128 else 0)) & 255
-    return b'\xee\x18' + body + bytes([crc])
+    return bytes([0xee,len(body)+1]) + body + bytes([crc])
 
 
 def run(port, disconnected):
@@ -39,6 +39,10 @@ def run(port, disconnected):
         packed = frame(channels)
         expected = ' '.join(map(str,channels))
         assert command('RC '+packed.hex()) == 'RC '+expected
+        extended = frame(channels,b'\x01')
+        assert command('RC '+extended.hex()) == 'RC '+expected
+        assert command('LOOP '+extended.hex()) == 'LOOP 27 27'
+        assert command('STATUS') == 'STATUS rf_build=0 uart=fresh '+expected
         corrupt = packed[:-1] + bytes([packed[-1]^1])
         assert command('RC '+corrupt.hex()) == 'BAD RC'
         assert command('LOOP '+packed.hex()) == 'LOOP 26 26'
@@ -49,10 +53,26 @@ def run(port, disconnected):
         assert command('STATUS') == 'STATUS rf_build=0 uart=stale'
         assert 'frames=0 fills=0' in command('UART 3 12345679')
         assert command('WAVE 0123456789abcdef') == open('.local/wave.txt').read().strip()
-        assert command('DROP 4 12345679') == 'FIXTURE sent=256'
-        stopped = dev.readline().decode().strip()
-        print(stopped)
-        assert 'rc=-61' in stopped and 320 <= int(re.search(r'frames=(\d+)',stopped).group(1)) <= 324
+        for fault in ('DROP','BADCRC','LOSS'):
+            print(fault)
+            first = command(f'{fault} 4 12345679')
+            if fault != 'LOSS':
+                # First 4 ms scheduling check after the one-hop 16 ms timeout.
+                age=int(re.fullmatch(r'CUTOFF age_us=(\d+) slot=\d+',first).group(1))
+                assert 16000 < age <= 20000
+                sent = dev.readline().decode().strip()
+                print(sent)
+                n = int(sent.split('=')[1])
+                assert (n==256 if fault=='DROP' else n>256)
+            else:
+                assert first == 'FIXTURE sent=768'
+            result = dev.readline().decode().strip()
+            print(result)
+            if fault == 'LOSS':
+                assert 'tx=0 rc=0 frames=960 fills=8640 misses=0' in result
+            else:
+                assert 'rc=-61' in result and 320 <= int(re.search(r'frames=(\d+)',result).group(1)) <= 324
+            assert command('STATUS') == 'STATUS rf_build=0 uart=stale'
         for version in (3,4):
             result = command(f'DRY {version} 1234567{6+version%2}')
             assert 'tx=0 rc=0 frames=960 fills=8640 misses=0' in result
