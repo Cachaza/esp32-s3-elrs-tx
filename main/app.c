@@ -40,7 +40,10 @@ static inline uint32_t now(void) { return esp_cpu_get_cycle_count(); }
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
 #include "hal/temperature_sensor_ll.h"
 extern int16_t phy_get_tsens_value(void);
-#if BENCH_ENDURANCE
+#if BENCH_SOAK
+#include "soak.h"
+enum { MAX_SLOTS = SLOTS };
+#elif BENCH_ENDURANCE
 // 256 nonce slots and 960 frequency slots first repeat together after 3840.
 enum { MAX_SLOTS = SLOTS*4 };
 // One checksum and the actual ACK bits per 15 uplinks. A complete raw copy
@@ -168,12 +171,15 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
         if (mode == FIX_CYCLE) {
             int temp10 = 10*phy_get_tsens_value()-temperature_sensor_ll_load_calib_param();
             printf("PREFLIGHT temp10=%d\n",temp10);
+#if BENCH_SOAK
+            soak_init(temp10);
+#endif
             if (temp10 >= 600) return -EOVERFLOW;
         }
 #endif
     }
 #endif
-    if (fixture) fixture_start(mode);
+    if (fixture) fixture_start(mode, slots);
     input_t in = {0};
     for (int i = 0; i < CHANNELS; ++i) in.rc.ch[i] = 992;
     // Use the same setup window on the first frame as between frames.
@@ -195,12 +201,20 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
 #if BENCH_RF
         if (link_state.telemetry) link_state.ack = telemetry_ack();
         if (link_state.telemetry && slot % TLM_DENOM == 0) {
+#if BENCH_SOAK
+            // Yield once per hop sequence. After the preceding uplink the
+            // 750 us capture offset leaves ~1.35 ms before the ADC trigger.
+            if (mode==FIX_CYCLE && slot%SLOTS==0) vTaskDelay(1);
+#endif
             int r = telemetry_capture(slot,target);
             if (r) return r;
             // Give the decoder the saved mixer time before preparing TX.
             // Resume at the nominal end of nine banks. An ordinary uplink
             // also has a radio close step that a listening slot skips.
 #if BENCH_ENDURANCE
+#if BENCH_SOAK
+            if (mode==FIX_CYCLE && (r=supervise(slot))) return r;
+#else
             // A host cancellation (or any queued byte) ends this fixture
             // at the next reply window, at most 16 slots apart.
             if (mode==FIX_CYCLE) {
@@ -211,6 +225,7 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
             if (mode==FIX_CYCLE && slot%SLOTS==0 &&
                 10*phy_get_tsens_value()-temperature_sensor_ll_load_calib_param() >= 600)
                 return -EOVERFLOW;
+#endif
 #endif
             if (slot < slots) {
                 uint32_t resume = target + BANKS * BANK_CYCLES;
@@ -234,7 +249,7 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
                 int64_t age = esp_timer_get_time()-in.at;
                 age += (int32_t)(target-now())/CPU;
                 if (age <= 0 || age > UINT16_MAX) return -ETIME;
-                age_us[slot-1] = age;
+                if (slot<=MAX_SLOTS) age_us[slot-1] = age;
             }
 #endif
             // End of the previous stream returned all three banks to the CPU.
@@ -299,7 +314,9 @@ static void command(char *s) {
         printf(" rxgain=%d",rx_gain);
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
         printf(" pattern=late");
-#if BENCH_ENDURANCE
+#if BENCH_SOAK
+        printf(" soak=%u",SOAK_MAX);
+#elif BENCH_ENDURANCE
         printf(" cycle=3840 input=1");
 #endif
 #endif
@@ -362,7 +379,17 @@ static void command(char *s) {
         if (!strncmp(s,"UART ",5)) { id = s+5; live = true; }
 #if BENCH_RF
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-#if BENCH_ENDURANCE
+#if BENCH_SOAK
+        unsigned repeats=0;
+        if (!strncmp(s,"SHIELDED SOAK ",14) && strlen(s)==27 && !strncmp(s+16," 4 ",3) &&
+            s[14]>='0' && s[14]<='9' && s[15]>='0' && s[15]<='9') {
+            repeats=10*(s[14]-'0')+s[15]-'0';
+            if (!repeats || repeats>SOAK_MAX/JOINT) { puts("SOAK range 01..16"); return; }
+            tx = tlm = live = fixture = true;
+            mode = FIX_CYCLE;
+            id = s+17;
+        }
+#elif BENCH_ENDURANCE
         if (!strncmp(s,"SHIELDED CYCLE 4 ",17)) {
             tx = tlm = live = fixture = true;
             mode = FIX_CYCLE;
@@ -406,7 +433,11 @@ static void command(char *s) {
         unsigned slots=SLOTS;
 #if BENCH_ENDURANCE
         if (mode==FIX_CYCLE) {
+#if BENCH_SOAK
+            slots=repeats*JOINT;
+#else
             slots=MAX_SLOTS;
+#endif
             printf("CYCLE uid=%s slots=%u\n",id+2,slots);
         }
 #endif
@@ -420,8 +451,10 @@ static void command(char *s) {
             printf("TURN min_spare_cycles=%ld\n",min_rx_spare);
 #endif
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-        profile(begin,idle0,idle1,tx,fixture,slots);
-#if BENCH_ENDURANCE
+        profile(begin,idle0,idle1,tx,fixture && slots<=MAX_SLOTS,slots);
+#if BENCH_SOAK
+        if (mode==FIX_CYCLE) soak_report(slots,r);
+#elif BENCH_ENDURANCE
         if (mode==FIX_CYCLE && !r) {
             for (unsigned i=0; i<MAX_SLOTS/16; i+=8) {
                 printf("INPUT %u ",i*16+1);

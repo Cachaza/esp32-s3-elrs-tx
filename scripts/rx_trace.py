@@ -283,7 +283,7 @@ insert("clean_cmd.h", '    if (!strcmp(l,"TRACE REPLIES")', r"""
     }
 """)
 
-endurance=len(sys.argv)==3 and sys.argv[1]=='--endurance'
+endurance=len(sys.argv)==3 and sys.argv[1] in ('--endurance','--soak')
 if endurance or sys.argv[1:] == ["--seek"]:
     import rx_acquire
     rx_acquire.apply(insert, replace)
@@ -291,3 +291,6 @@ if endurance or sys.argv[1:] == ["--seek"]:
 if endurance:
     import rx_endurance
     rx_endurance.apply(insert,replace,sys.argv[2])
+    if sys.argv[1]=="--soak":
+        import soak_rx
+        soak_rx.apply(insert,replace,sys.argv[2])

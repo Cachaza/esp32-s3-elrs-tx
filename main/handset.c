@@ -104,10 +104,11 @@ static const uint8_t vectors[2][RC_LEN] = {
 
 static void simulator(void *arg) {
     for (;;) {
-        fixture_mode_t mode = ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+        uint32_t request = ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+        fixture_mode_t mode = request & 255;
         unsigned blocks = mode == FIX_DROP ? 1 : 3;
 #if BENCH_ENDURANCE
-        if (mode == FIX_CYCLE) blocks *= 4;
+        if (mode == FIX_CYCLE) blocks = (request>>8)/(80*4);
 #endif
         TickType_t tick = xTaskGetTickCount();
         const unsigned block = 80*4*SLOT_US/(RADIO_MS*1000);
@@ -135,13 +136,13 @@ static void simulator(void *arg) {
     }
 }
 
-void fixture_start(fixture_mode_t mode) {
+void fixture_start(fixture_mode_t mode, unsigned slots) {
     ESP_ERROR_CHECK(uart_set_loop_back(PORT,true));
     vTaskDelay(2);
     xQueueReset(latest);
     sent = 0;
     generating = true;
-    xTaskNotify(generator,mode,eSetValueWithOverwrite);
+    xTaskNotify(generator,(slots<<8)|mode,eSetValueWithOverwrite);
     input_t in;
     xQueuePeek(latest,&in,pdMS_TO_TICKS(RADIO_MS*2));
 }

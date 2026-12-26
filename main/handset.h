@@ -9,7 +9,7 @@ void handset_invert(bool invert);
 void handset_stats(const uint8_t packet[8]);
 void handset_return(bool enabled);
 typedef enum { FIX_NORMAL=1, FIX_DROP, FIX_BAD_CRC, FIX_ALTERNATE, FIX_CYCLE } fixture_mode_t;
-void fixture_start(fixture_mode_t mode);
+void fixture_start(fixture_mode_t mode, unsigned slots);
 void fixture_stop(void);
 void fixture_once(const uint8_t *bytes, unsigned len);
 void handset_data(const uint8_t *msg, unsigned len);
