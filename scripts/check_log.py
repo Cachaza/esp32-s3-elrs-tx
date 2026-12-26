@@ -55,6 +55,9 @@ def check(path, mode):
         require(int(tlm.get('crsf', 0)) > 0 and tlm.get('last') == 'c80a08005400000000004dee',
                 'missing exact demo battery frame')
         samples = [line.split() for line in lines if line.startswith('RX TXSERCH? TXS channels us ')]
+        if records('RX TXOUT? ') or records('RX TXSER? '):
+            for cmd in ('TXOUT?', 'TXSER?'):
+                require(lines.count(f'RX {cmd} TXERR outputs disabled')==1, 'RX pin guard missing')
         states = records('RX TRACE STATE ')
         if states or records('RX TRACE BUILD '):
             require(len(states)==5, 'expected RX state before, during and after run')

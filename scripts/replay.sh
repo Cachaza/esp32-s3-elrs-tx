@@ -30,3 +30,4 @@ for series in gains repeat; do
 done
 python3 scripts/analyze.py --manifest "$logs/validation/instrumented.sha256" \
     "$logs/validation/final.log" "$logs/validation/confirm/"*.log
+python3 scripts/analyze.py --manifest "$logs/validation/guard.sha256" "$logs/validation/guard/"*.log

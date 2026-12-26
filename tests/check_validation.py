@@ -1,5 +1,6 @@
 """Regression cases for evidence and cleanup. No serial ports opened."""
 from pathlib import Path
+import hashlib
 import tempfile
 from contextlib import redirect_stdout
 from io import StringIO
@@ -15,6 +16,15 @@ logs = Path(__file__).resolve().parents[1]/'docs/evidence'
 
 
 class Validation(unittest.TestCase):
+    def test_archive(self):
+        base=logs/'validation'
+        # Check the measured set, including failed runs, before reporting totals.
+        recorded={name:digest for digest,name in
+                  (line.split() for line in (base/'SHA256SUMS').read_text().splitlines())}
+        observed={p.relative_to(base).as_posix():hashlib.sha256(p.read_bytes()).hexdigest()
+                  for p in base.rglob('*.log')}
+        self.assertEqual(observed,recorded)
+
     def test_bad_reply(self):
         for command,reply in [('TXOFF','TXOK on'),('TXDEMO 0','TXOK off'),('TXHEAT?','TXS heat on=1')]:
             with self.assertRaises(RuntimeError):
@@ -79,6 +89,15 @@ class Validation(unittest.TestCase):
             p.write_text(original.replace('elf=9adca','elf=00000'))
             with self.assertRaisesRegex(ValueError,'ELF mismatch'):
                 analyze(p,manifest)
+
+    def test_pin_guard(self):
+        original=(logs/'validation/guard/000.log').read_text()
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'changes.log'
+            for command in ('TXOUT?', 'TXSER?'):
+                p.write_text(original.replace(command+' TXERR outputs disabled',command+' TXOK'))
+                with self.assertRaisesRegex(ValueError,'pin guard'), redirect_stdout(StringIO()):
+                    check(p,'fixture')
 
     def test_trace(self):
         good=logs/'validation/gains/000.log'

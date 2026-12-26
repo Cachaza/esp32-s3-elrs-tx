@@ -7,6 +7,7 @@ from check_log import check
 
 EXPECTED = {'TXOFF':'TXOK off','TXON':'TXOK on','TXDEMO 1':'TXOK demo=1',
             'TXDEMO 0':'TXOK demo=0','TXLONG 1':'TXOK long=1','TXRATE 27':'TXOK rate',
+            'TXOUT?':'TXERR outputs disabled','TXSER?':'TXERR outputs disabled',
             'TRACE START':'TXS records=0'}
 
 
@@ -90,6 +91,8 @@ def main():
             if not re.fullmatch(r'BUILD elf=[0-9a-f]{64} rxgain=\d+ pattern=late',build):
                 raise RuntimeError('Trace requires the profile TX build with late transitions')
             ask('TRACE BUILD')
+            ask('TXOUT?')
+            ask('TXSER?')
             ask('TRACE START')
             ask('TRACE STATE')
         ask('TXN?')

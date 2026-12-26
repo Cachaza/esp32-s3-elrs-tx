@@ -46,7 +46,7 @@ def run(port, disconnected):
         corrupt = packed[:-1] + bytes([packed[-1]^1])
         assert command('RC '+corrupt.hex()) == 'BAD RC'
         assert command('LOOP '+packed.hex()) == 'LOOP 26 26'
-        time.sleep(.001)  # UART RX task polls each ms. Sample inside the 16 ms freshness window.
+        time.sleep(.001)  # Allow one scheduler tick inside the 16 ms freshness window.
         assert command('STATUS') == 'STATUS rf_build=0 uart=fresh '+expected
         assert command('LOOP '+corrupt.hex()) == 'LOOP 26 26'
         time.sleep(.020)

@@ -11,7 +11,7 @@ The tests for [ExpressLRS 3.6.4](https://github.com/ExpressLRS/ExpressLRS/tree/b
 - **Controls.** The CRSF parser reads 16 channels. Wide sends four proportional sticks, an arm bit and rotating auxiliary values through CH12. The transmit power field stays at zero.
 - **Telemetry.** On 4.x the transmitter listens every 16th slot, acknowledges fragments and reassembles CRSF messages. There's no return telemetry on 3.x.
 - **Timing.** Each command runs at most one sequence of 240 hops. With four slots per hop and 4 ms per slot, that's 960 slots in 3.84 seconds. The radio visits the sync frequency every 80 hops. With telemetry enabled, 60 slots are set aside for replies. Setup takes a little longer.
-- **Bench limits.** The driver uses its lowest gain setting. The firmware forces CH3 and CH5 low and cuts off live transmission after 16 ms without valid RC input. That's one hop. Those channels assume the usual throttle and arm mapping. Check your own mapping before connecting anything.
+- **Bench limits.** The driver uses its lowest gain setting. The firmware forces CH3 and CH5 low and stops live scheduling at the first 4 ms slot check more than 16 ms after a valid RC parse. That's one hop. Those channels assume the usual throttle and arm mapping. Check your own mapping before connecting anything.
 
 There's no continuous mode, on-air binding wizard, model match, handset configuration menu, dynamic power or listen-before-talk. [Check the signal and pinout](handset.md) before connecting a handset.
 
@@ -93,7 +93,7 @@ shasum -a 256 build-profile/s3link.{bin,elf} build-rx4-trace/esp_sdr.{bin,elf} >
 python3 scripts/analyze.py --manifest .local/images.sha256 .local/single.log
 ```
 
-The profile fixture changes CH1 at 1.92 s and 3.20 s, halfway between successive sync opportunities. Samples at 1.60, 2.56 and 3.52 s plus the measured 330 ms setup offset leave 320 ms or more on either side of each transition. The receiver reports its channel update count and age immediately before each snapshot. Each must advance and stay within the same 16 ms freshness budget used for TX input. The output timer uses the pinned receiver's 5 ms period, with no configured outputs. Allow two ticks beyond the default 500 ms timeout for timer phase and scheduling. Reset both boards after any interrupted command or uncertain shutdown.
+Both new RX builds reject TXOUT and TXSER commands except the read-only TXSERCH? snapshot. The trace fixture starts the upstream software timeout timer without loading any saved pin settings. The profile fixture changes CH1 at 1.92 s and 3.20 s, halfway between successive sync opportunities. Samples at 1.60, 2.56 and 3.52 s plus the measured 330 ms setup offset leave 320 ms or more on either side of each transition. The receiver reports its channel update count and age immediately before each snapshot. Each must advance and stay within the same 16 ms freshness budget used for TX input. The output timer uses the pinned receiver's 5 ms period, with no configured outputs. Allow two ticks beyond the default 500 ms timeout for timer phase and scheduling. Reset both boards after any interrupted command or uncertain shutdown.
 
 ```sh
 .venv/bin/python scripts/series.py --tx "$TX" --rx "$RX" --shielded-no-actuators --stop-c 60 --out .local/confirm --gains 16 32 32 16 32 16 16 32
