@@ -104,6 +104,8 @@ This balances order and repeats each gain four times to match the sweep. The ser
 
 For the earlier schedule use commit `ce7ad64` with its original build paths (`profile` and `build_rx4.sh` without flags). The sweep used `--gains 63 48 32 16 48 16 63 32 32 63 16 48 16 32 48 63`. The repeats used `--gains $(python3 -c 'print("32 "*60)')`. That revision lacks the new update counter and timer. Run the current `scripts/replay.sh` for offline analysis of all archived series. For new evidence, keep the full logs, source commit, local diff, build directory hashes and exact instrument setup. Compare both ELF hashes in trace mode.
 
+For the optional paired comparison and first-update timestamps see [the early sync experiment](startup.md).
+
 ## Console
 
 Use LF-terminated ASCII at 115200 baud on the TX console. Send one command and wait for its result. The public fixture UID suffix is `12345679` in lower-case hex. Use the last four bytes of your own six-byte ELRS UID for any other isolated receiver. Match its major version, Wide switch mode, 250 Hz and model match off. The included RX images use the fixture UID. A binding phrase is unnecessary for these tests.

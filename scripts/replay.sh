@@ -31,3 +31,4 @@ done
 python3 scripts/analyze.py --manifest "$logs/validation/instrumented.sha256" \
     "$logs/validation/final.log" "$logs/validation/confirm/"*.log
 python3 scripts/analyze.py --manifest "$logs/validation/guard.sha256" "$logs/validation/guard/"*.log
+python3 scripts/startup_report.py --manifest "$logs/startup/firmware.sha256" "$logs/startup/pairs"

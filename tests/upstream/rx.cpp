@@ -170,11 +170,43 @@ static void sessions(unsigned uids, bool early=false) {
         }
         for (int i = 5; i < 12; ++i) CHECK(seen[i], "CH%d never sent", i + 1);
     }
-    printf("v%d RX sessions: %u cold starts, %lu packets decoded, %lu dropped, %lu foreign syncs ignored\n",
-           ELRS, uids, received, lost, foreign);
+    printf("v%d RX sessions: %u %s, %lu packets decoded, %lu dropped, %lu foreign syncs ignored\n",
+           ELRS, uids, early ? "joins at slot 1 with additional syncs" : "cold starts",
+           received, lost, foreign);
 }
 
 #if ELRS == 4
+// Deliberately tune the mock radio to each off-channel sync, then lose the
+// receiver's hop counter. This isolates ProcessRfPacket_SYNC from scanning.
+static void pretuned_syncs(unsigned uids) {
+    unsigned joins=0;
+    for (unsigned u=0; u<uids; ++u) {
+        link_t l;
+        set_uid(u,&l);
+        l.early_sync=l.telemetry=true;
+        rc_t rc={};
+        for (unsigned slot=5; slot<320; slot+=32) {
+            connectionState=disconnected;
+            connectionHasModelMatch=false;
+            OtaNonce=0;
+            SwitchModePending=0;
+            ExpressLRS_currTlmDenom=1;
+            FHSSsetCurrIndex(slot/4-1);
+            mockRadio.reg=FHSSgetNextFreq();
+            check_freq(mockRadio.reg,channel(&l,slot),slot);
+            FHSSsetCurrIndex(0);
+            WORD_ALIGNED_ATTR uint8_t d[sizeof(OTA_Packet_s)];
+            packet(&l,slot,&rc,d);
+            CHECK(hear_sync(d) && connectionState==tentative && connectionHasModelMatch,
+                  "pre-tuned sync slot %u",slot);
+            CHECK(FHSSgetCurrIndex()==slot/4 && OtaNonce==(uint8_t)slot &&
+                  ExpressLRS_currTlmDenom==16, "pre-tuned sync fields");
+            ++joins;
+        }
+    }
+    printf("v4 RX pre-tuned to each extra sync: %u accepted, no scan simulated\n",joins);
+}
+
 #include "elrs4_ota.h"
 // Upstream StubbornSender -> HandleSendDataDl -> the bench's validation and
 // reassembly (valid_downlink + elrs4_process_dl_packet_nonce, as in
@@ -311,5 +343,6 @@ int main() {
     scan_model();
     puts("Early sync experiment");
     sessions(256,true);
+    pretuned_syncs(256);
 #endif
 }

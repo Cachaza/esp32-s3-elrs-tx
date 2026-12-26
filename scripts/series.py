@@ -13,16 +13,21 @@ parser.add_argument('--shielded-no-actuators', action='store_true', required=Tru
 parser.add_argument('--out', type=Path, required=True)
 parser.add_argument('--gains', type=int, nargs='+', required=True)
 parser.add_argument('--stop-c', required=True, type=int)
+parser.add_argument('--compare-startup', action='store_true',
+                    help='alternate normal, early, early, normal at one receive gain')
 args = parser.parse_args()
+if args.compare_startup and (len(args.gains)%4 or len(set(args.gains))!=1):
+    parser.error('comparison needs a multiple of four identical gains for balanced order')
 args.out.mkdir(exist_ok=False, parents=True)
 for index, gain in enumerate(args.gains):
     if index:
         # Keep at least one complete hop sequence of silence between commands.
         time.sleep(3.84)
     log = args.out / f'{index:03d}.log'
+    startup = ('normal','early','early','normal')[index%4] if args.compare_startup else None
     process = subprocess.run([sys.executable,str(Path(__file__).with_name('bench4.py')),
         '--tx',args.tx,'--rx',args.rx,'--shielded-no-actuators','--fixture','--trace',
-        '--stop-c',str(args.stop_c),'--rx-gain',str(gain),'--log',str(log)],
+        '--stop-c',str(args.stop_c),'--rx-gain',str(gain),'--log',str(log)] + (['--startup',startup] if startup else []),
         capture_output=True, text=True)
     data = log.read_text()
     def fields(key):
@@ -32,6 +37,8 @@ for index, gain in enumerate(args.gains):
     print(index, gain, error, flush=True)
     if error and not error[0].startswith('ValueError: '+str(log)+':'):
         raise SystemExit('Run aborted. Check log and reset both boards before continuing.')
+    if startup and fields('TX STARTUP')['extra'] != str(int(startup=='early')):
+        raise SystemExit('TX startup schedule did not match request')
     if fields('TX RESULT')['rc']!='0' or 'RX TXOFF TXOK off\nRX TXDEMO 0 TXOK demo=0\nRX TXHEAT?' not in data:
         raise SystemExit('TX fault or shutdown unconfirmed. Reset both boards.')
     heat = re.findall(r'RX TXHEAT\? TXS heat temp=(-?\d+) raw=-?\d+ on=0 ',data)

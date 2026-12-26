@@ -16,6 +16,8 @@ def validate(cmd, reply):
         valid = reply == EXPECTED[cmd]
     elif cmd == 'TRACE BUILD':
         valid = re.fullmatch(r'TXS elf=[0-9a-f]{64}', reply)
+    elif cmd == 'TRACE INFO':
+        valid = re.fullmatch(r'TXS first=\d+ applied=\d+ sync=\d+ recal=\d+ end=\d+',reply)
     elif cmd == 'TRACE STATE':
         valid = re.fullmatch(r'TXS updates=\d+ age_ms=\d+ lost=[01] trips=\d+ cutoff_ms=\d+',reply)
     elif cmd.startswith('TRACE ') and cmd[6:].isdigit():
@@ -56,7 +58,10 @@ def main():
     parser.add_argument('--fixture',action='store_true')
     parser.add_argument('--rx-gain',type=int,choices=range(64),metavar='0..63',
                         help='TX telemetry receive index, requires profile build')
+    parser.add_argument('--startup', choices=('normal','early'), help='record first update, requires current profile and trace builds')
     args = parser.parse_args()
+    if args.startup and not (args.fixture and args.trace):
+        parser.error('--startup requires --fixture and --trace')
     if args.fixture: args.telemetry = True
     with args.log.open('x') as out, serial.Serial(args.rx,115200,timeout=.5) as rx, \
          serial.Serial(args.tx,115200,timeout=.2) as tx:
@@ -93,6 +98,8 @@ def main():
             ask('TRACE BUILD')
             ask('TXOUT?')
             ask('TXSER?')
+            if args.startup:
+                ask('TRACE INFO')
             ask('TRACE START')
             ask('TRACE STATE')
         ask('TXN?')
@@ -102,6 +109,9 @@ def main():
                 if args.fixture: ask('TXDEMO 1')
                 ask('TXON')
             mode = 'FIXTURE' if args.fixture else 'TLM' if args.telemetry else 'TEST'
+            if args.startup:
+                log('HOST startup',args.startup)
+                if args.startup == 'early': mode = 'ACQUIRE'
             tx.write(f'SHIELDED {mode} 4 12345679\n'.encode())
             start = time.monotonic()
             # Measured ~330 ms setup. Profile CH1 is high from 1.92 to 3.20 s.
@@ -121,6 +131,7 @@ def main():
             shutdown(rx,ask,args.fixture)
         if args.trace:
             rows = int(ask('TRACE STOP').split('records=')[1])
+            if args.startup: ask('TRACE INFO')
             if not 0 <= rows <= 960:
                 raise RuntimeError(f'RX recorded {rows} packets, capacity 960. Check for other transmissions.')
             for offset in range(0,rows,4):

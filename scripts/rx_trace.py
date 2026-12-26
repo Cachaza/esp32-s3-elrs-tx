@@ -108,8 +108,9 @@ insert("clean_cmd.h", '    if (!strcmp(l,"TRACE BUILD"))', """
 """)
 
 # Record the first application update, including a sync that supplied the
-# initial lock but did not yet count as a tracked packet. All fields are
-# written by the decoder under dual.mux and read only after TRACE STOP.
+# initial lock but did not yet count as a tracked packet. The decoder writes
+# the first update under dual.mux. The capture loop owns periodic recalibration
+# timestamps and polls commands. Use TRACE INFO after TRACE STOP for this run.
 insert("turnaround.h", "static uint8_t plan[NSYM]; static unsigned plan_n;", """
 static unsigned trace_recal_start, trace_recal_end;
 """)

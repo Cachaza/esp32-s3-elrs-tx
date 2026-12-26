@@ -39,7 +39,49 @@ static void test_fragment_priority(void) {
     }
 }
 
+// Only ten startup RC slots may change. The Wide rotation must continue
+// updating every auxiliary even though these syncs replace some CH11 slots.
+static void test_early_sync(void) {
+    rc_t rc = {0};
+    for (unsigned version=3; version<=4; ++version) {
+        for (unsigned tlm=0; tlm<=1; ++tlm) {
+            link_t normal;
+            link_init(&normal,(const uint8_t[]){0x12,0x34,0x56,0x79},version);
+            assert(!normal.early_sync);
+            normal.telemetry=tlm;
+            link_t early=normal;
+            early.early_sync=true;
+            unsigned extra=0, aux[7]={0}, previous=0;
+            for (unsigned slot=1;slot<=2*HOPS*4;++slot) {
+                uint8_t a[8],b[8];
+                packet(&normal,slot,&rc,a);
+                packet(&early,slot,&rc,b);
+                if (version!=4 || !tlm || slot!=5+32*extra || extra>=10) {
+                    assert(memcmp(a,b,8)==0);
+                } else {
+                    assert((a[0]&3)==0 && (b[0]&3)==2 && b[1]==slot/4 && b[2]==(uint8_t)slot);
+                    ++extra;
+                }
+                if ((tlm && slot%16==0) || (b[0]&3)!=0) continue;
+                // At most a reply + the normal sync back to back.
+                assert(slot-previous<=3);
+                previous=slot;
+                unsigned index=(slot+((slot>>3)&1))&7;
+                if (index<7) {
+                    // There is at least one of each Wide switch in each
+                    // telemetry period, even when the extra sync takes CH11.
+                    assert(slot-aux[index]<=16);
+                    aux[index]=slot;
+                }
+            }
+            assert(extra==(version==4 && tlm ? 10 : 0));
+            for (unsigned i=0;i<7;i++) assert(2*HOPS*4-aux[i]<=16);
+        }
+    }
+}
+
 int main(void) {
+    test_early_sync();
     test_fragment_priority();
     parser_t p = {0};
     rc_t rc = {0};

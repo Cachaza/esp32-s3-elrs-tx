@@ -8,7 +8,7 @@ import sys
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
-from analyze import analyze
+from analyze import analyze, first_update, overlaps
 from bench4 import shutdown, validate
 from check_log import check
 
@@ -17,13 +17,67 @@ logs = Path(__file__).resolve().parents[1]/'docs/evidence'
 
 class Validation(unittest.TestCase):
     def test_archive(self):
-        base=logs/'validation'
+        for base in (logs/'validation',logs/'startup'):
+            self.check_archive(base)
+
+    def check_archive(self,base):
         # Check the measured set, including failed runs, before reporting totals.
         recorded={name:digest for digest,name in
                   (line.split() for line in (base/'SHA256SUMS').read_text().splitlines())}
         observed={p.relative_to(base).as_posix():hashlib.sha256(p.read_bytes()).hexdigest()
                   for p in base.rglob('*.log')}
         self.assertEqual(observed,recorded)
+
+    def test_recalibration(self):
+        for delta in (0,2**32-12):
+            def check_span(a,b):
+                return overlaps(*[(v+delta)%(2**32) for v in (10,20,a,b)])
+            for a,b in [(5,11),(19,30),(1,25),(11,19)]:
+                self.assertTrue(check_span(a,b))
+            self.assertFalse(check_span(2,10))
+            self.assertFalse(check_span(20,25))
+        r=analyze(logs/'startup/pairs/027.log',logs/'startup/firmware.sha256')
+        self.assertEqual((r['recal_us'],r['recal_slots'],r['recal_span']), (18103,[335],(336,341)))
+
+    def test_first_update(self):
+        # Trace begins at RC slot 6. The sync at 5 first gave lock and
+        # therefore has no record. Both receiver timestamps cross 32-bit wrap.
+        packets=[(2000,5000,6,1,bytes(8))]
+        info=dict(first=1,applied=5001,sync=2**32-2000)
+        sync,ms=first_update(packets,info,{1,5,321,641})
+        self.assertEqual(sync,5)
+        self.assertAlmostEqual(ms,24.26131,places=4)
+        self.assertEqual(first_update([],dict(first=0,applied=0,sync=0),{1}), (None,None))
+        for bad in [dict(first=2),dict(applied=4999),dict(sync=2000)]:
+            with self.assertRaises(ValueError):
+                first_update(packets,{**info,**bad},{1,5})
+
+    def test_startup(self):
+        base=logs/'startup'
+        manifest=base/'firmware.sha256'
+        for index,extra in [(0,0),(1,1)]:
+            r=analyze(base/f'pairs/{index:03d}.log',manifest)
+            self.assertEqual(r['extra'],extra)
+            self.assertGreater(r['applied_ms'],r['sync_ms'])
+            self.assertEqual(len(r['post_latency']),r['rc_after'])
+        late=analyze(base/'pairs/014.log',manifest)
+        self.assertEqual(late['check'],'stale channel sample')
+        self.assertGreater(late['applied_ms'],2560)
+        locked=analyze(base/'pairs/021.log',manifest)
+        self.assertIsNone(locked['sync_ms'])
+        self.assertEqual(locked['matched_sync_ms'],2560)
+        self.assertEqual(locked['rc_after'],294)
+        original=(base/'pairs/001.log').read_text()
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'changes.log'
+            for bad in [original.replace('startup early','startup normal'),
+                        original.replace('startup early','startup normal').replace('extra=1','extra=0'),
+                        original.replace('first=31 ','first=32 '),
+                        original.replace('sync=27375850','sync=27375851')]:
+                self.assertNotEqual(bad,original)
+                p.write_text(bad)
+                with self.assertRaises(ValueError):
+                    analyze(p,manifest)
 
     def test_bad_reply(self):
         for command,reply in [('TXOFF','TXOK on'),('TXDEMO 0','TXOK off'),('TXHEAT?','TXS heat on=1')]:

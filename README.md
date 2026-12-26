@@ -23,6 +23,8 @@ The [two 4.x runs](docs/results.md#final-firmware) include initial sync. The rec
 
 I ran [60 more 4.x bursts](docs/validation.md) at a lower telemetry receive gain. The S3 receiver reported its first sync at 1.28 s in 57 runs and 2.56 s in three. The transmitter decoded 2,331 of 2,340 attempted replies across 3,600 scheduled windows. The original gain gave only 79 of 160 in a separate sweep. This depends on the setup.
 
+In a separate [28-run startup test](docs/startup.md), the first channel update took a median of 601 ms with extra sync packets and 1,288 ms with the normal schedule. The early mode still had three late starts. It stays optional and only runs on the S3 test fixture.
+
 The [upstream comparison](docs/upstream.md) checks packet bytes, hopping and telemetry against ExpressLRS source. The [bench tests](docs/validation.md) check timing, missed packets, channel freshness and software timeouts. The [HW-237 notes](docs/hw-237.md) cover the limits of reusing an nRF24 amplifier.
 
 > **Bench prototype.** Each run sends at most one 3.84-second hop sequence. A physical handset and a stock ExpressLRS receiver still need testing. Range, continuous operation, vehicle failsafe behavior and RF emissions are unverified. Keep RF tests isolated and disconnect all actuators. Do not fly with this firmware.
