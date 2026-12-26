@@ -64,10 +64,10 @@ def report(directory, manifest, cold=False):
         print('primed' if prime else 'unprimed',len(group),'runs',
               sum(r['check']=='pass' for r in group),'fixture passes',
               dict(sum((r['codes'] for r in group),Counter())))
-        for field in ('reply','tries','errors','rc_after','rc_slots','battery','did','cal'):
+        for field in ('rx','reply','tries','errors','rc_after','rc_slots','battery','did','cal'):
             print(field,sum(r[field] for r in group),end=' ')
         print()
-        for field in ('took','filter','lead','gap','applied_ms','post_latency','update_spacing'):
+        for field in ('took','filter','lead','gap','first','applied_ms','post_latency','update_spacing'):
             values=[v for r in group for v in (r[field] if isinstance(r[field],list) else [r[field]])
                     if v is not None]
             if values:
