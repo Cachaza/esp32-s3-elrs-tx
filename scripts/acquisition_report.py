@@ -37,12 +37,13 @@ def compare(directory, manifest, experiment='band'):
         text=path.read_text()
         r=analyze(path,manifest)
         arm=i%4 in (1,2)
-        extra={'band':2,'phase':0,'combined':3,'revised':3}[experiment] if arm else 0
+        extra={'band':2,'phase':0,'combined':3,'revised':3,'reset':0}[experiment] if arm else 0
         require(path.name==f'{i:03d}.log' and r['extra']==extra
                 and r['recal_us'] is not None, f'unexpected schedule or order {path}')
         phase=[l for l in text.splitlines() if l.startswith('RX TXACQ ')]
-        if experiment in ('phase','combined'):
-            request='RX TXACQ '+('80' if arm or experiment=='combined' else '8')+' 1 TXOK acq'
+        if experiment in ('phase','combined','revised','reset'):
+            long_limit=experiment=='combined' or (experiment in ('phase','reset') and arm)
+            request='RX TXACQ '+('80' if long_limit else '8')+' 1 TXOK acq'
             require(phase==[request,'RX TXACQ 8 1 TXOK acq'] and
                     text.index(request)<text.index('RX TRACE START ') and
                     text.rstrip().endswith(phase[-1]),f'phase selection or restoration {path}')
@@ -57,7 +58,11 @@ def compare(directory, manifest, experiment='band'):
                 r[field]=after[field]-before[field]
                 require(r[field]>=0,f'counter reset {path}')
         d=diagnostics(text,r)
-        require(d['prime'] and r['gain']==32 and (not results or d['at']>results[-1]['at']),
+        if experiment=='reset':
+            timing_ok=d['age']==-1 and d['primed']>0
+        else:
+            timing_ok=not results or (d['age']>=0 and d['at']>results[-1]['at'])
+        require(d['prime'] and r['gain']==32 and timing_ok,
                 f'wrong preparation, gain or RX reset {path}')
         results.append(dict(**r,**d,arm=arm))
         print(path.name,experiment if arm else 'normal','tracking',r['first'],'sync',r['matched_sync_ms'],
@@ -91,7 +96,7 @@ if __name__=='__main__':
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('directory',type=Path)
     parser.add_argument('--manifest',type=Path,required=True)
-    parser.add_argument('--experiment',choices=('band','phase','combined','revised'),default='band')
+    parser.add_argument('--experiment',choices=('band','phase','combined','revised','reset'),default='band')
     args=parser.parse_args()
     geometry()
     compare(args.directory,args.manifest,args.experiment)

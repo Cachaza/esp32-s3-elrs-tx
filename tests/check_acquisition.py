@@ -51,6 +51,37 @@ class Acquisition(unittest.TestCase):
         # tracked sync alone would overstate acquisition time by 208 ms.
         self.assertEqual((runs[5]['matched_sync_ms'],runs[5]['sync_ms']),(1028,1236))
 
+    def test_retention(self):
+        runs=self.trials('phase')
+        for arm,early,resets in ((False,8,15),(True,12,0)):
+            group=[r for r in runs if r['arm']==arm]
+            self.assertEqual(len(group),12)
+            self.assertEqual(sum(r['applied_ms']<=1300 for r in group),early)
+            self.assertEqual(sum(r['resets'] for r in group),resets)
+
+    def test_reply_planning(self):
+        runs=self.trials('combined')
+        self.assertEqual(runs[5]['check'],'stale channel sample')
+        for arm,counts in ((False,(227,237,240,0)),(True,(279,289,290,0))):
+            group=[r for r in runs if r['arm']==arm]
+            self.assertEqual(tuple(sum(r[k] for r in group)
+                for k in ('reply','tries','windows','before_plan')),counts)
+
+    def test_bad_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory=Path(tmp)
+            for i in range(4):
+                name=f'{i:03d}.log'
+                (directory/name).write_bytes((base/'phase'/name).read_bytes())
+            path=directory/'001.log'
+            original=path.read_text()
+            for bad in (original.replace('TXACQ 80','TXACQ 8'),
+                        original.replace('RX TXACQ 8 1 TXOK acq','')):
+                self.assertNotEqual(bad,original)
+                path.write_text(bad)
+                with redirect_stdout(StringIO()),self.assertRaisesRegex(ValueError,'phase selection'):
+                    compare(directory,base/'phase.sha256','phase')
+
     def test_invalid_schedule(self):
         original=(base/'band/002.log').read_text()
         with tempfile.TemporaryDirectory() as tmp:

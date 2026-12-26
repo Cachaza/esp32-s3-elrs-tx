@@ -1,0 +1,4 @@
+STATUS rf_build=1 uart=stale
+BUILD elf=0cef1651ad4d54f0f1529bd23aa661681c0402235efee286b8941180c2c8a379 rxgain=63 pattern=late
+MIXOK cases=2056 outputs=65792 pie=1
+STATUS rf_build=1 uart=stale

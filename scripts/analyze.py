@@ -237,7 +237,11 @@ def analyze(path, manifest=None, quarantine=False):
     except ValueError as exc:
         verdict = str(exc).split(': ',1)[-1]
     windows = sum(n>active for n in range(16,961,16)) if active else 0
-    before_plan = sum(n%16==14 and n>=active for n in (got & sync_slots) | ({effective} if effective else set())) if active else 0
+    # Include the sync supplying lock even when only its timestamp was kept.
+    received_sync = got & sync_slots
+    if effective:
+        received_sync.add(effective)
+    before_plan = sum(n%16==14 and n>=active for n in received_sync) if active else 0
     return dict(windows=windows,before_plan=before_plan,gain=gain,extra=startup,applied_ms=applied_ms,recal_us=recal_us,
                 matched_sync_ms=(effective-1)*4 if effective else None,
                 recal_slots=recal_slots, recal_span=recal_span, update_spacing=update_spacing,

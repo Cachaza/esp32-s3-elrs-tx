@@ -1,6 +1,7 @@
 """One controlled 4.x test using the villimikko receiver fixture."""
 import time
 import signal
+import sys
 import re
 import pathlib
 import argparse
@@ -54,20 +55,27 @@ def shutdown(rx, ask, fixture):
         raise RuntimeError(f'Shutdown unconfirmed, reset both boards. {errors}')
 
 
-def finish(rx, ask, fixture, dump):
-    # Read-only recovery is useful even if a shutdown response was garbled.
-    # Preserve the shutdown failure as the primary reason to abort the series.
-    try:
-        shutdown(rx,ask,fixture)
-    except RuntimeError as error:
-        if dump:
-            try:
-                dump()
-            except Exception as recovery:
-                raise error from recovery
-        raise
-    if dump:
-        dump()
+def finish(rx, ask, fixture, dump, restore=False):
+    # Keep the first failure, especially an unconfirmed shutdown, even if
+    # recovery or restoration also fails. All cleanup is interrupt-protected.
+    def reset_limit():
+        rx.reset_input_buffer()
+        ask('TXACQ 8 1')
+
+    actions=[lambda: shutdown(rx,ask,fixture)]
+    if dump: actions.append(dump)
+    if restore: actions.append(reset_limit)
+    failure=None
+    for action in actions:
+        try:
+            action()
+        except Exception as error:
+            if failure is None:
+                failure=error
+            else:
+                print(f'Additional cleanup error: {error}',file=sys.stderr)
+    if failure is not None:
+        raise failure
 
 
 def dump_trace(rx, ask, args):
@@ -156,8 +164,10 @@ def main():
                 prepared = time.monotonic()
                 ask('TRACE PRIME' if args.prime else 'TRACE PREP')
         try:
-            if args.phase_limit:
-                ask(f'TXACQ {args.phase_limit} 1')
+            # Select even the default explicitly. An interrupted previous
+            # process may have left its volatile limit on the powered RX.
+            if args.maintenance:
+                ask(f'TXACQ {args.phase_limit or 8} 1')
                 ask('TXACQ?')
             if args.trace:
                 ask('TRACE START')
@@ -195,11 +205,10 @@ def main():
             # A terminal interrupt during the row dump must not truncate it.
             previous = signal.signal(signal.SIGINT,signal.SIG_IGN)
             try:
-                finish(rx,ask,args.fixture,(lambda: dump_trace(rx,ask,args)) if args.trace else None)
+                finish(rx,ask,args.fixture,(lambda: dump_trace(rx,ask,args)) if args.trace else None,
+                       restore=args.maintenance)
             finally:
                 signal.signal(signal.SIGINT,previous)
-                if args.phase_limit:
-                    ask('TXACQ 8 1')
     check(args.log, 'fixture' if args.fixture else 'stats' if args.telemetry else 'v4')
 
 if __name__ == '__main__':

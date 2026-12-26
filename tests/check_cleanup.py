@@ -1,4 +1,6 @@
 """Simulate terminal interruption and serial faults without opening a device."""
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from shutil import copyfile
 from types import SimpleNamespace
@@ -25,9 +27,32 @@ class Cleanup(unittest.TestCase):
                     'TRACE REPLIES':'corrupt' if bad_summary else 'TXS cal=0 n=0 codes='}[cmd])
             rx=Mock()
             args=SimpleNamespace(startup=None,maintenance=True)
-            with self.assertRaisesRegex(RuntimeError,'Shutdown unconfirmed'),patch('bench4.time.sleep'):
+            with self.assertRaisesRegex(RuntimeError,'Shutdown unconfirmed'), \
+                    patch('bench4.time.sleep'), redirect_stderr(StringIO()):
                 finish(rx,ask,True,lambda:dump_trace(rx,ask,args))
             self.assertEqual(calls,['TXOFF','TXDEMO 0','TXHEAT?','TRACE STOP','TRACE 0','TRACE STATE','TRACE REPLIES'])
+
+    def test_restore(self):
+        for fault in ('shutdown','dump','restore',None):
+            rx=Mock()
+            events=[]
+            def action(what):
+                events.append(what)
+                if what==fault:
+                    raise RuntimeError(what)
+            def ask(cmd):
+                self.assertEqual(cmd,'TXACQ 8 1')
+                rx.reset_input_buffer.assert_called_once_with()
+                action('restore')
+            with patch('bench4.shutdown',side_effect=lambda *_:action('shutdown')):
+                def cleanup():
+                    finish(rx,ask,True,lambda:action('dump'),restore=True)
+                if fault:
+                    with self.assertRaisesRegex(RuntimeError,fault):
+                        cleanup()
+                else:
+                    cleanup()
+            self.assertEqual(events,['shutdown','dump','restore'])
 
     @unittest.skipIf(sys.platform=='win32','POSIX foreground process group')
     def test_interrupt(self):

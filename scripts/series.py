@@ -20,6 +20,8 @@ experiment.add_argument('--compare-prime',action='store_true',
 parser.add_argument('--prime',action='store_true')
 experiment.add_argument('--compare-phase',action='store_true',
                         help='compare 8 and 80 misses before dropping initial timing')
+experiment.add_argument('--compare-reset',action='store_true',
+                        help='repeat the phase comparison with a freshly reset, primed RX each time')
 experiment.add_argument('--compare-combined',action='store_true',
                         help='compare normal and revised band TX schedules with phase limit 80 for both')
 experiment.add_argument('--compare-band',action='store_true',
@@ -30,8 +32,10 @@ args = parser.parse_args()
 if args.prime and not args.maintenance:
     parser.error('--prime requires --maintenance')
 band = args.compare_band or args.compare_combined
-prepared = args.maintenance or args.compare_prime or band or args.compare_phase
-if (args.compare_startup or args.compare_prime or band or args.compare_phase) and (len(args.gains)%4 or len(set(args.gains))!=1):
+phase = args.compare_phase or args.compare_reset
+reset = args.compare_prime or args.compare_reset
+prepared = args.maintenance or args.compare_prime or band or phase
+if (args.compare_startup or args.compare_prime or band or phase) and (len(args.gains)%4 or len(set(args.gains))!=1):
     parser.error('comparison needs a multiple of four identical gains for balanced order')
 args.out.mkdir(exist_ok=False, parents=True)
 for index, gain in enumerate(args.gains):
@@ -44,8 +48,8 @@ for index, gain in enumerate(args.gains):
     if band:
         startup = 'band' if alternate else 'normal'
     limit = 80 if args.compare_combined or alternate else 8
-    prime = band or args.compare_phase or args.prime or (args.compare_prime and alternate)
-    if args.compare_prime:
+    prime = band or phase or args.prime or (args.compare_prime and alternate)
+    if reset:
         subprocess.run([sys.executable,'-m','esptool','--chip','esp32s3','-p',args.rx,'run'],
                        stdout=subprocess.DEVNULL,check=True)
         # Allow native USB to re-enumerate after hard reset, as in the bench probe.
@@ -56,7 +60,7 @@ for index, gain in enumerate(args.gains):
         + (['--startup',startup] if startup else [])
         + (['--maintenance'] if prepared else [])
         + (['--prime'] if prime else [])
-        + (['--phase-limit',str(limit)] if args.compare_phase or args.compare_combined else []),
+        + (['--phase-limit',str(limit)] if phase or args.compare_combined else []),
         stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,text=True)
     try:
         _, stderr = process.communicate()
@@ -73,7 +77,7 @@ for index, gain in enumerate(args.gains):
     print(index, gain, error, flush=True)
     if error and not error[0].startswith('ValueError: '+str(log)+':'):
         raise SystemExit('Run aborted. Check log and reset both boards before continuing.')
-    if args.compare_prime and fields('RX TRACE '+('PRIME' if prime else 'PREP'))['age']!='-1':
+    if reset and fields('RX TRACE '+('PRIME' if prime else 'PREP'))['age']!='-1':
         raise SystemExit('RX timer was already running after reset')
     if (startup or prepared) and fields('TX STARTUP')['extra'] != str({None:0,'normal':0,'early':1,'band':3}[startup]):
         raise SystemExit('TX startup schedule did not match request')
