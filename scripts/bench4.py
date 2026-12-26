@@ -95,18 +95,18 @@ def main():
     parser.add_argument('--stop-c',type=int,help='abort before enabling replies at this RX sensor reading')
     parser.add_argument('--fixture',action='store_true')
     parser.add_argument('--maintenance',action='store_true',
-                        help='check the RX calibration deadline before a normal trace fixture')
+                        help='check the RX calibration deadline before a trace fixture')
     parser.add_argument('--prime',action='store_true',help='also cache missing RX reply tuning codes')
     parser.add_argument('--rx-gain',type=int,choices=range(64),metavar='0..63',
                         help='TX telemetry receive index, requires profile build')
-    parser.add_argument('--startup', choices=('normal','early'), help='record first update, requires current profile and trace builds')
+    parser.add_argument('--startup', choices=('normal','early','band'), help='record first update, requires current profile and trace builds')
     args = parser.parse_args()
     if args.prime and not args.maintenance:
         parser.error('--prime requires --maintenance')
     if args.maintenance:
-        if args.startup == 'early' or args.stop_c is None:
-            parser.error('--maintenance requires --stop-c and normal startup')
-        args.startup = 'normal'
+        if args.stop_c is None:
+            parser.error('--maintenance requires --stop-c')
+        args.startup = args.startup or 'normal'
     if args.startup and not (args.fixture and args.trace):
         parser.error('--startup requires --fixture and --trace')
     if args.fixture: args.telemetry = True
@@ -163,6 +163,7 @@ def main():
             if args.startup:
                 log('HOST startup',args.startup)
                 if args.startup == 'early': mode = 'ACQUIRE'
+                if args.startup == 'band': mode = 'BAND'
             # 6 s lookahead includes preflight. Reserve 5 s for the measured
             # 4.15 s setup and burst. A delayed host must repeat preparation.
             if args.maintenance and time.monotonic()-prepared >= 1:

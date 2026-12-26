@@ -73,6 +73,21 @@ def first_update(packets, info, sync_slots):
     return sync_slot, (slot-1)*4+(SFD_US+elapsed)/1000
 
 
+def band_slots():
+    # Rebuild the public test sequence independently of the transmitter.
+    seed=0x12345679 ^ 4
+    for block in range(3):
+        hops=list(range(80))
+        hops[0],hops[40]=40,0
+        for i in range(1,80):
+            seed=(214013*seed+2531011) % (1<<31)
+            j=1+(seed>>16)%79
+            hops[i],hops[j]=hops[j],hops[i]
+        for index,ch in enumerate(hops):
+            if index and abs(1000*(ch-40)+400)<7450:
+                yield 320*block+4*index+2
+
+
 def analyze(path, manifest=None, quarantine=False):
     text = path.read_text()
     def rows(prefix):
@@ -113,15 +128,17 @@ def analyze(path, manifest=None, quarantine=False):
     require(len(packets)==one('RX TRACE STOP')['records']==delta['valid'],'trace count')
     require(len(ages)==960 and all(bool(v)==bool((i+1)%16) for i,v in enumerate(ages)), 'age slots')
     startup = one('TX STARTUP')['extra'] if rows('TX STARTUP') else 0
-    require(startup in (0,1), 'startup flag')
+    require(startup in (0,1,2), 'startup flag')
     sync_slots = {1,321,641}
-    if startup:
+    if startup==2:
+        sync_slots.update(band_slots())
+    elif startup==1:
         sync_slots.update(range(5,320,32))
     info = rows('RX TRACE INFO')
     applied_ms = effective = recal_us = None
     if info or startup or 'HOST startup' in text:
         require(len(info)==2 and len(rows('TX STARTUP'))==1, 'incomplete startup trace')
-        mode = 'early' if startup else 'normal'
+        mode = ('normal','early','band')[startup]
         require([l for l in text.splitlines() if l.startswith('HOST startup ')]==
                 ['HOST startup '+mode], 'startup schedule mismatch')
         info = {k:int(v) for k,v in info[-1].items()}
