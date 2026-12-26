@@ -6,4 +6,5 @@ void telemetry_init(void);
 void telemetry_begin(const link_t *link);
 int telemetry_capture(uint32_t slot, uint32_t target);
 void telemetry_report(void);
+void telemetry_check(void);
 bool telemetry_ack(void);

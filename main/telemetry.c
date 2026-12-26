@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "telemetry.h"
+#include "telemetry_filter.h"
 #include "handset.h"
 #include "lora_track.h"
 #include "elrs4_ota.h"
@@ -20,7 +21,7 @@
 // Measured profile filter maxima were ~0.82 ms in the gain sweep.
 enum { START_US = 750, SPAN_US = 1600, RATE = 16, COUNT = SPAN_US * RATE,
        REPLIES = 4*HOPS / TLM_DENOM };
-static iq16_t iq[COUNT/CHANNEL_DECIMATION];
+_Alignas(16) static iq16_t iq[COUNT/CHANNEL_DECIMATION];
 static SemaphoreHandle_t ready, idle;
 static link_t link_copy;
 static unsigned size, peak, slot, captures, good, stats, largest, filter_max;
@@ -98,26 +99,16 @@ int telemetry_capture(uint32_t n, uint32_t target) {
     unsigned begin = sdr_cycles32();
     // At +4 MHz IF each input rotates by 90 degrees. Mix down with
     // four taps per output, dropping alternate groups to reach 2 MS/s.
-    // Avoid a copy across the DMA seams and skip any incomplete group.
-    size = 0;
-    peak = 0;
-    unsigned skip = 0;
+    // Avoid a copy across the DMA seams and keep only tap A in a short group.
+    unsigned out_size = 0, out_peak = 0, skip = 0;
+    bool invert_im = !(link_copy.uid[3]&1);
     for (unsigned i=0; i<span.segs; ++i) {
-        const uint32_t *p = span.seg[i].words;
-        unsigned len = span.seg[i].count;
-        unsigned at = skip;
-        for (; at < len && size < COUNT/8; at += 8) {
-            uint32_t a = p[at], b = 0, c = 0, d = 0;
-            if (at+3 < len) { b = p[at+1]; c = p[at+2]; d = p[at+3]; }
-            int re = esp_sdr_rx_i(a)+esp_sdr_rx_q(b)-esp_sdr_rx_i(c)-esp_sdr_rx_q(d);
-            int im = esp_sdr_rx_q(a)-esp_sdr_rx_i(b)-esp_sdr_rx_q(c)+esp_sdr_rx_i(d);
-            if (!(link_copy.uid[3]&1)) im = -im;
-            iq[size++] = (iq16_t){re,im};
-            if ((unsigned)abs(re) > peak) peak = abs(re);
-            if ((unsigned)abs(im) > peak) peak = abs(im);
-        }
-        skip = at-len;
+        telemetry_decimate_seg(span.seg[i].words, span.seg[i].count, &skip,
+                               iq, &out_size, COUNT/CHANNEL_DECIMATION,
+                               &out_peak, invert_im);
     }
+    size = out_size;
+    peak = out_peak;
     unsigned elapsed = sdr_cycles32()-begin;
     if (elapsed > filter_max) filter_max = elapsed;
     if (peak > largest) largest = peak;
@@ -143,3 +134,52 @@ void telemetry_report(void) {
     puts("");
     xSemaphoreGive(idle);
 }
+
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+// Exercise the exact compiled kernel on the S3, including both IQ polarities,
+// every word alignment and every seam across eight vector batches.
+// Synthetic input only. The console owns iq until a burst starts.
+void telemetry_check(void) {
+    enum { N = 8*32 };
+    _Alignas(16) uint32_t samples[N+4];
+    uint32_t seed=0x12345679;
+    unsigned cases=0, checked=0;
+    for (unsigned invert=0; invert<=1; ++invert) {
+        for (unsigned offset=0; offset<4; ++offset) {
+            uint32_t *p=samples+offset;
+            for (unsigned seam=0; seam<=N; ++seam) {
+                for (unsigned i=0; i<N; ++i) {
+                    seed^=seed<<13; seed^=seed>>17; seed^=seed<<5;
+                    p[i]=seed;
+                }
+                unsigned used=0, pk=0, skip=0, expected=0;
+                telemetry_decimate_seg(p,seam,&skip,iq,&used,N/8,&pk,invert);
+                telemetry_decimate_seg(p+seam,N-seam,&skip,iq,&used,N/8,&pk,invert);
+                for (unsigned i=0; i<N; i+=8) {
+                    // Original scalar mixer with a-only tails at DMA seams.
+                    bool short_group = i<seam && seam-i<4;
+                    uint32_t a=p[i], b=short_group?0:p[i+1];
+                    uint32_t c=short_group?0:p[i+2], d=short_group?0:p[i+3];
+                    int re=esp_sdr_rx_i(a)+esp_sdr_rx_q(b)-esp_sdr_rx_i(c)-esp_sdr_rx_q(d);
+                    int im=esp_sdr_rx_q(a)-esp_sdr_rx_i(b)-esp_sdr_rx_q(c)+esp_sdr_rx_i(d);
+                    if (invert) im=-im;
+                    if ((unsigned)abs(re)>expected) expected=abs(re);
+                    if ((unsigned)abs(im)>expected) expected=abs(im);
+                    if (used!=N/8 || iq[i/8].re!=re || iq[i/8].im!=im) {
+                        printf("MIXFAIL inv=%u offset=%u seam=%u i=%u n=%u got=%d,%d want=%d,%d\n",
+                               invert,offset,seam,i,used,iq[i/8].re,iq[i/8].im,re,im);
+                        return;
+                    }
+                    ++checked;
+                }
+                if (pk!=expected) {
+                    printf("MIXFAIL case=%u peak=%u want=%u\n",cases,pk,expected);
+                    return;
+                }
+                ++cases;
+            }
+        }
+    }
+    printf("MIXOK cases=%u outputs=%u pie=%u\n",cases,checked,TELEMETRY_FILTER_USE_PIE);
+}
+#endif

@@ -16,3 +16,5 @@ cc -std=gnu11 -O2 -Imain -I"$c5" -I"$s3" tests/v4.c main/link.c main/wave.c \
 cc -std=gnu11 -O2 -Wall -Wextra -Imain -I"$c5" tests/protocol.c main/link.c main/wave.c \
   "$c5/elrs4_ota.c" "$c5/flrc_codec.c" -lm -o .local/protocol
 .local/protocol
+cc -std=gnu11 -O2 -Wall -Wextra -Werror -Imain tests/filter.c -o .local/filter
+.local/filter

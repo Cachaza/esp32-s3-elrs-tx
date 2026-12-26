@@ -261,6 +261,10 @@ static void command(char *s) {
 #endif
         puts("");
 #if BENCH_RF
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    } else if (!strcmp(s,"MIXCHECK")) {
+        telemetry_check();
+#endif
     } else if (!strncmp(s,"RXGAIN ",7) && strlen(s)==9 &&
                s[7]>='0' && s[7]<='9' && s[8]>='0' && s[8]<='9' &&
                10*(s[7]-'0')+(s[8]-'0') <= 63) {
