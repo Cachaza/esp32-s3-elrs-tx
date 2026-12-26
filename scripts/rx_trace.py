@@ -165,7 +165,7 @@ insert("turnaround.h", "static unsigned trace_recal_start", """
 extern atomic_uint bench_calibrations;
 #define RECAL_US 300000000LL
 static int64_t combo_last_recal;
-static bool tracing, trace_pending;
+static bool tracing, trace_pending, trace_prime;
 static unsigned trace_cal_base, trace_reply_n;
 static char trace_codes[60*2+1]; // 960 slots, one reply per 16
 """)
@@ -193,7 +193,7 @@ insert("clean_cmd.h", '    if (!strcmp(l,"TRACE STATE"))', r"""
             atomic_load(&bench_calibrations)-trace_cal_base,trace_reply_n,trace_codes);
         return;
     }
-    if (!strcmp(l,"TRACE PREP")) {
+    if (!strcmp(l,"TRACE PREP") || !strcmp(l,"TRACE PRIME")) {
         // Request the same reset as repeating TXRATE 27. Acknowledge only
         // after both buffers have returned and the tracker has reset.
         if (tracing || tune.on || rate_again || rate_force!=27 || rp->code!=27 ||
@@ -201,6 +201,7 @@ insert("clean_cmd.h", '    if (!strcmp(l,"TRACE STATE"))', r"""
             ELRS_REPLY("TXERR busy\n");
             return;
         }
+        trace_prime=!strcmp(l,"TRACE PRIME");
         trace_pending=true;
         clock_diff=0; clock_seen=-1; rate_again=true;
         return;
@@ -219,21 +220,36 @@ insert("elrs_cmd.h", "                for (int q = 0; q < nbuf; q++) xQueueSend(
                         // bench4.py waits up to six seconds for a bounded burst.
                         bool due=age>=RECAL_US-6000000LL;
                         unsigned before=atomic_load(&bench_calibrations);
-                        if (due) {
-                            rx_wake();
-                            rx_recalibrate(2440);
+                        unsigned primed=0;
+                        bool ok=true;
+                        if (due || trace_prime) rx_wake();
+                        if (due) rx_recalibrate(2440);
+                        // Fixture only: visit missing reply PLL codes in RX
+                        // mode. Use the actual 1:16 schedule, four slots/hop.
+                        // Existing entries still follow the PHY's refresh path.
+                        if (trace_prime) {
+                            for (int slot=16; slot<=960; slot+=16) {
+                                unsigned mhz=2400u+combo_channel(slot,0,0);
+                                unsigned k=mhz-2390;
+                                if (k>=sizeof(s3_cap)/sizeof(*s3_cap)) { ok=false; break; }
+                                if (s3_cap[k]) continue;
+                                ++primed;
+                                if (!s3_quick_tune(mhz,400) || !s3_cap[k]) { ok=false; break; }
+                            }
+                        }
+                        if (due || primed) {
                             rx_ready=false; s3_skip_tune=false; prepare_rx();
                             elrs_tuned_mhz=0;
                         }
                         int64_t end=esp_timer_get_time();
-                        if (!gain_applied || rx_recalibration_stale() ||
+                        if (!ok || !gain_applied || rx_recalibration_stale() ||
                             atomic_load(&bench_calibrations)-before!=(unsigned)due) {
                             ELRS_REPLY("TXERR calibration\n");
                         } else {
                             if (due) combo_last_recal=end;
-                            ELRS_REPLY("TXS at=%lld age=%lld did=%u took=%lld count=%u\n",
+                            ELRS_REPLY("TXS at=%lld age=%lld did=%u took=%lld count=%u primed=%u\n",
                                 (long long)now,(long long)age,(unsigned)due,(long long)(end-now),
-                                atomic_load(&bench_calibrations));
+                                atomic_load(&bench_calibrations),primed);
                         }
                     }
                 }

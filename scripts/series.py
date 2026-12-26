@@ -15,9 +15,12 @@ parser.add_argument('--gains', type=int, nargs='+', required=True)
 parser.add_argument('--stop-c', required=True, type=int)
 experiment = parser.add_mutually_exclusive_group()
 experiment.add_argument('--maintenance',action='store_true')
+parser.add_argument('--prime',action='store_true')
 experiment.add_argument('--compare-startup', action='store_true',
                     help='alternate normal, early, early, normal at one receive gain')
 args = parser.parse_args()
+if args.prime and not args.maintenance:
+    parser.error('--prime requires --maintenance')
 if args.compare_startup and (len(args.gains)%4 or len(set(args.gains))!=1):
     parser.error('comparison needs a multiple of four identical gains for balanced order')
 args.out.mkdir(exist_ok=False, parents=True)
@@ -30,7 +33,8 @@ for index, gain in enumerate(args.gains):
     process = subprocess.run([sys.executable,str(Path(__file__).with_name('bench4.py')),
         '--tx',args.tx,'--rx',args.rx,'--shielded-no-actuators','--fixture','--trace',
         '--stop-c',str(args.stop_c),'--rx-gain',str(gain),'--log',str(log)]
-        + (['--startup',startup] if startup else []) + (['--maintenance'] if args.maintenance else []),
+        + (['--startup',startup] if startup else []) + (['--maintenance'] if args.maintenance else [])
+        + (['--prime'] if args.prime else []),
         capture_output=True, text=True)
     data = log.read_text()
     def fields(key):

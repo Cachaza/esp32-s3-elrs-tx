@@ -18,9 +18,10 @@ def validate(cmd, reply):
         valid = re.fullmatch(r'TXS elf=[0-9a-f]{64}', reply)
     elif cmd == 'TRACE INFO':
         valid = re.fullmatch(r'TXS first=\d+ applied=\d+ sync=\d+ recal=\d+ end=\d+',reply)
-    elif cmd == 'TRACE PREP':
-        m = re.fullmatch(r'TXS at=(\d+) age=(-1|\d+) did=([01]) took=(\d+) count=(\d+)',reply)
-        valid = m and int(m[3]) == (int(m[2]) >= 294_000_000)
+    elif cmd in ('TRACE PREP','TRACE PRIME'):
+        m = re.fullmatch(r'TXS at=(\d+) age=(-1|\d+) did=([01]) took=(\d+) count=(\d+) primed=(\d+)',reply)
+        valid = (m and int(m[3]) == (int(m[2]) >= 294_000_000)
+                 and int(m[6]) <= (60 if cmd=='TRACE PRIME' else 0))
     elif cmd == 'TRACE REPLIES':
         m = re.fullmatch(r'TXS cal=\d+ n=(\d+) codes=((?:[FQ][0-9abc]){0,60})',reply)
         valid = m and len(m[2]) == 2*int(m[1])
@@ -64,10 +65,13 @@ def main():
     parser.add_argument('--fixture',action='store_true')
     parser.add_argument('--maintenance',action='store_true',
                         help='check the RX calibration deadline before a normal trace fixture')
+    parser.add_argument('--prime',action='store_true',help='also cache missing RX reply tuning codes')
     parser.add_argument('--rx-gain',type=int,choices=range(64),metavar='0..63',
                         help='TX telemetry receive index, requires profile build')
     parser.add_argument('--startup', choices=('normal','early'), help='record first update, requires current profile and trace builds')
     args = parser.parse_args()
+    if args.prime and not args.maintenance:
+        parser.error('--prime requires --maintenance')
     if args.maintenance:
         if args.startup == 'early' or args.stop_c is None:
             parser.error('--maintenance requires --stop-c and normal startup')
@@ -114,7 +118,7 @@ def main():
                 ask('TRACE INFO')
             if args.maintenance:
                 prepared = time.monotonic()
-                ask('TRACE PREP')
+                ask('TRACE PRIME' if args.prime else 'TRACE PREP')
             ask('TRACE START')
             ask('TRACE STATE')
         ask('TXN?')
