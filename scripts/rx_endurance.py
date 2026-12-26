@@ -48,3 +48,34 @@ CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y''')
 '''.replace('UIDHEX',uid))
     # 15.36 s + setup, 1 s preparation allowance and 0.51 s for cutoff.
     replace('elrs_cmd.h','age>=RECAL_US-6000000LL','age>=RECAL_US-18000000LL')
+    # Keep tracing the raw decoder output. A failed invariant is a failed
+    # run even if the out_values call was suppressed.
+    from pathlib import Path
+    insert('clean_cmd.h','static unsigned trace_used;',
+           Path(__file__).with_name('fixture_guard.h').read_text() +
+           '\nstatic unsigned fixture_blocked;\n')
+    insert('clean_cmd.h','        if (start) trace_used = 0;',
+           '        if (start) fixture_blocked = 0;\n')
+    replace('clean_cmd.h','slots=3840 bytes=%u','slots=3840 guard=1 bytes=%u')
+    replace('clean_cmd.h','n=%u chunks=4\\n",trace_cal_count,trace_reply_n',
+            'n=%u chunks=4 blocked=%u\\n",trace_cal_count,trace_reply_n,fixture_blocked')
+    insert('elrs_cmd.h','                    dual.valid++; if (dual.valid%8==0)',
+           '                    const bool permitted = fixture_permits(d[0].payload);\n')
+    replace('elrs_cmd.h','                        combo_record(d[0].payload,n_abs,t_sfd,expected_index,',
+            '''                        if (!permitted) fixture_blocked++;
+                        else combo_record(d[0].payload,n_abs,t_sfd,expected_index,''')
+    replace('elrs_cmd.h','                    if ((d[0].payload[0] & 3) == 0) {',
+            '                    if (permitted && (d[0].payload[0] & 3) == 0) {')
+    # Use the two padding bytes already present in each 20-byte record.
+    replace('clean_cmd.h','uint8_t nonce, hop, payload[8];',
+            'uint8_t nonce, hop, payload[8], path, candidate;')
+    insert('elrs_cmd.h','        bool got = false, sfd_only_hit = false;',
+           '        uint8_t trace_path=0, trace_candidate=0;\n')
+    replace('elrs_cmd.h','if (fine) { fine_look[look]++;',
+            'if (fine) { trace_path=look+1; trace_candidate=m; fine_look[look]++;')
+    insert('elrs_cmd.h','                                memcpy(trace[i].payload,',
+           '                                trace[i].path=trace_path; trace[i].candidate=trace_candidate;\n')
+    replace('clean_cmd.h','char line[160];','char line[168];')
+    replace('clean_cmd.h','"%02x",p->payload[j]);',
+            '''"%02x",p->payload[j]);
+            n+=snprintf(line+n,sizeof(line)-n,"%02x%02x",p->path,p->candidate);''')

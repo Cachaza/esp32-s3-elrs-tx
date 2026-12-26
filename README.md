@@ -8,6 +8,8 @@ The ESP32-S3 generates the LoRa waveform on board, follows the ExpressLRS hoppin
 
 [Build and flash](docs/bench.md) · [Validation](docs/validation.md) · [Original demo](docs/results.md) · [Raw logs](docs/evidence/) · [Handset interface](docs/handset.md)
 
+> **Bench only.** In [one of the longer tests](docs/endurance.md#a-bad-channel-update-passed-crc), the S3 receiver accepted a packet with the arm bit high while the test generator held it low. Physical outputs were disabled. The cause is still open. Keep tests isolated and disconnect actuators. Do not fly with this firmware.
+
 ## Original demo
 
 I tested two ESP32-S3 N16R8 boards at **250 Hz** in **Wide** mode. One sent simulated stick and switch inputs. The other ran each of the receiver builds below.
@@ -21,6 +23,8 @@ The [two 4.x runs](docs/results.md#final-firmware) include initial sync. The rec
 
 ## Repeatability
 
+I tested [six binding UIDs](docs/endurance.md) over 15.36 s per run. In the first twelve runs, the S3 caught the opening sync every time and applied the first update in 17.89 to 18.24 ms. A later run exposed the channel error above. The dedicated endurance build now logs transmitter input checksums, tags the receiver's decoder path and rejects nonzero throttle or arm in this fixed test.
+
 I changed how the S3 receiver listens for the first sync. In [12 paired tests](docs/acquisition.md#paired-results), it caught the opening sync every time and updated the controls in **18.16 to 18.30 ms**. With the original search it took at least 1.28 s and one burst never updated. Both used the same transmitter schedule. This measures startup on the two S3s. The median estimated delay once linked was about 7.5 ms either way.
 
 I ran [60 more 4.x bursts](docs/validation.md) at a lower telemetry receive gain. The S3 receiver reported its first sync at 1.28 s in 57 runs and 2.56 s in three. The transmitter decoded 2,331 of 2,340 attempted replies across 3,600 scheduled windows. The original gain gave only 79 of 160 in a separate sweep. This depends on the setup.
@@ -31,7 +35,7 @@ The [S3 telemetry filter](docs/maintenance.md#transmitter-filter) took at most 1
 
 The [upstream comparison](docs/upstream.md) checks packet bytes, hopping and telemetry against ExpressLRS source. The [bench tests](docs/validation.md) check timing, missed packets, channel freshness and software timeouts. The [HW-237 notes](docs/hw-237.md) cover the limits of reusing an nRF24 amplifier.
 
-> **Bench prototype.** Each run sends at most one 3.84-second hop sequence. A physical handset and a stock ExpressLRS receiver still need testing. Range, continuous operation, vehicle failsafe behavior and RF emissions are unverified. Keep RF tests isolated and disconnect all actuators. Do not fly with this firmware.
+The default builds stop after 3.84 seconds. The dedicated endurance test stops after 15.36 seconds. A physical handset and a stock ExpressLRS receiver still need testing. Range, continuous operation, vehicle failsafe behavior and RF emissions are unverified.
 
 ## Quick start
 

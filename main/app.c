@@ -43,6 +43,18 @@ extern int16_t phy_get_tsens_value(void);
 #if BENCH_ENDURANCE
 // 256 nonce slots and 960 frequency slots first repeat together after 3840.
 enum { MAX_SLOTS = SLOTS*4 };
+// One checksum and the actual ACK bits per 15 uplinks. A complete raw copy
+// (28,800 bytes) would overlap the radio banks on the current SRAM layout.
+static uint32_t tx_hash[MAX_SLOTS/16];
+static uint16_t tx_ack[MAX_SLOTS/16];
+static void observe_packet(unsigned slot, const uint8_t d[8]) {
+    const unsigned i = (slot-1)/16, bit = (slot-1)%16;
+    uint32_t h = bit ? tx_hash[i] : 2166136261u;
+    for (unsigned j=0; j<8; ++j) h = (h ^ d[j]) * 16777619u;
+    tx_hash[i] = h;
+    if (!bit) tx_ack[i] = 0;
+    if ((d[0]&3)==0 && (d[6]&64)) tx_ack[i] |= 1u<<bit;
+}
 #else
 enum { MAX_SLOTS = SLOTS };
 #endif
@@ -211,6 +223,9 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
 #endif
         uint8_t d[8];
         packet(&link_state, slot, &in.rc, d);
+#if BENCH_ENDURANCE
+        if (mode==FIX_CYCLE) observe_packet(slot,d);
+#endif
         wave_packet(&wave, d);
 #if BENCH_RF
         if (transmit) {
@@ -285,7 +300,7 @@ static void command(char *s) {
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
         printf(" pattern=late");
 #if BENCH_ENDURANCE
-        printf(" cycle=3840");
+        printf(" cycle=3840 input=1");
 #endif
 #endif
 #endif
@@ -406,6 +421,16 @@ static void command(char *s) {
 #endif
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
         profile(begin,idle0,idle1,tx,fixture,slots);
+#if BENCH_ENDURANCE
+        if (mode==FIX_CYCLE && !r) {
+            for (unsigned i=0; i<MAX_SLOTS/16; i+=8) {
+                printf("INPUT %u ",i*16+1);
+                for (unsigned j=i; j<i+8; ++j)
+                    printf("%04x%08lx",tx_ack[j],tx_hash[j]);
+                puts("");
+            }
+        }
+#endif
         if (tx && fixture) printf("STARTUP extra=%u\n",link_state.band_sync ? 3u : link_state.early_sync);
 #endif
         // A second queued command must not launch another cycle.

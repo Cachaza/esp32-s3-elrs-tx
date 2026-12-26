@@ -27,14 +27,18 @@ def require(test, message):
         raise ValueError(message)
 
 
-def verify_payload(data, slot, late, sync_slots, uid=0x12345679):
-    sync = slot in sync_slots
+def packet_crc(data, slot, sync, uid):
     crc = (uid & 0x3fff) ^ 0x400 ^ (0 if sync else slot & 255)
     for value in bytes([data[0] & 3])+data[1:7]:
         crc ^= value << 6
         for _ in range(8):
             crc = ((crc << 1) ^ (0x2e57 if crc & 8192 else 0)) & 16383
-    require(crc == (data[0] >> 2)*256+data[7], f'CRC mismatch at {slot}')
+    return crc
+
+
+def verify_payload(data, slot, late, sync_slots, uid=0x12345679):
+    sync = slot in sync_slots
+    require(packet_crc(data,slot,sync,uid) == (data[0] >> 2)*256+data[7], f'CRC mismatch at {slot}')
     if sync:
         require(data[0]&3 == 2 and data[1:7]==bytes([slot//4%240,slot%256,27,8,(uid>>8)&255,uid&255]),'sync fields')
         return
@@ -46,6 +50,43 @@ def verify_payload(data, slot, late, sync_slots, uid=0x12345679):
             data[6]&0xbf == switches[index],f'RC fields at {slot}')
     high = 480 <= (slot-1)%960 < 800 if late else 321 < slot < 641
     require(bits&1023 == (1023 if high else 0), f'CH1 at {slot}')
+
+
+def expected_input(slot, uid, ack):
+    sync = slot%320 == 1
+    if sync:
+        data = bytearray([2,slot//4%240,slot%256,27,8,(uid>>8)&255,uid&255,0])
+    else:
+        high = 480 <= (slot-1)%960 < 800
+        index = (slot+slot//8%2)%8
+        aux = 8*index+3 if index<7 else 0
+        data = bytearray([0,255 if high else 0,3 if high else 0,4,192,191,aux+64*ack,0])
+    crc = packet_crc(data,slot,sync,uid)
+    data[0] |= (crc>>8)<<2
+    data[7] = crc&255
+    return bytes(data)
+
+
+def verify_inputs(text, uid):
+    inputs = {}
+    blocks = 0
+    for line in text.splitlines():
+        if not line.startswith('TX INPUT '):
+            continue
+        _,_,start,data = line.split()
+        require(int(start)==16*blocks+1 and len(data)==8*12,'input offset or length')
+        for ack,checksum in struct.iter_unpack('>HI',bytes.fromhex(data)):
+            require(ack<32768 and not (blocks%20==0 and ack&1),'ACK outside RC slot')
+            h = 2166136261
+            for bit in range(15):
+                n = blocks*16+1+bit
+                inputs[n] = expected_input(n,uid,(ack>>bit)&1)
+                for byte in inputs[n]:
+                    h = ((h^byte)*16777619)&MASK
+            require(h==checksum,f'TX input mismatch in block {blocks}')
+            blocks += 1
+    require(blocks==240,'incomplete TX input checksums')
+    return inputs
 
 
 def relative_us(t, origin):
@@ -139,6 +180,9 @@ def analyze(path, manifest=None, quarantine=False):
     p = one('TX PROFILE')
     gain = one('TX BUILD')['rxgain']
     require(0<=t['valid']<=delta['tries']<=t['captures']==60*repeats, 'reply counts')
+    guarded = ' guard=1 bytes=76800' in text
+    inputs = verify_inputs(text,uid) if guarded else None
+    tags = []
     ages, packets = [], []
     for line in text.splitlines():
         if line.startswith('TX AGE '):
@@ -148,7 +192,13 @@ def analyze(path, manifest=None, quarantine=False):
         if re.match(r'^RX TRACE \d+ ',line):
             _,_,offset,tag,*words = line.split()
             require(int(offset)==len(packets) and tag=='TXS','trace offset')
-            packets.extend(struct.unpack('>IIBB8s',bytes.fromhex(w)) for w in words)
+            for w in words:
+                raw = bytes.fromhex(w)
+                if guarded:
+                    require(len(raw)==20 and raw[18]<=3 and raw[19]<16,'decode tag')
+                    tags.append(tuple(raw[-2:]))
+                    raw = raw[:-2]
+                packets.append(struct.unpack('>IIBB8s',raw))
     require(len(packets)==one('RX TRACE STOP')['records']==delta['valid'],'trace count')
     require(len(ages)==total_slots and all(bool(v)==bool((i+1)%16) for i,v in enumerate(ages)), 'age slots')
     startup = one('TX STARTUP')['extra'] if rows('TX STARTUP') else 0
@@ -185,6 +235,8 @@ def analyze(path, manifest=None, quarantine=False):
             unmapped += 1
             continue
         verify_payload(data,n,late,sync_slots,uid)
+        if inputs is not None:
+            require(data==inputs[n],f'RX differs from TX input at {n}')
         if repeats>1 and effective:
             # Beyond half a slot a timestamp no longer uniquely identifies
             # this slot. Anchor to sync so a shifted suffix cannot pass.
@@ -268,7 +320,7 @@ def analyze(path, manifest=None, quarantine=False):
     if effective:
         received_sync.add(effective)
     before_plan = sum(n%16==14 and n>=active for n in received_sync) if active else 0
-    return dict(missing_rc=sorted(after_sync-got),sequence_rc=[len(got & after_sync & set(range(i+1,i+961)))
+    return dict(tags=tags,missing_rc=sorted(after_sync-got),sequence_rc=[len(got & after_sync & set(range(i+1,i+961)))
                              for i in range(0,total_slots,960)],windows=windows,before_plan=before_plan,gain=gain,extra=startup,applied_ms=applied_ms,recal_us=recal_us,
                 matched_sync_ms=(effective-1)*4 if effective else None,
                 recal_slots=recal_slots, recal_span=recal_span, update_spacing=update_spacing,

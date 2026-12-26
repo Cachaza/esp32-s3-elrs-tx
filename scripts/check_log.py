@@ -9,12 +9,13 @@ def fixture_config(lines):
                (l.startswith('TX BUILD ') and 'cycle=' in l) for l in lines):
         return 1, 0x12345679
     rx, = [l for l in lines if l.startswith('RX TRACE FIXTURE ')]
-    m = re.fullmatch(r'RX TRACE FIXTURE TXS uid=([0-9a-f]{8}) slots=3840 bytes=76800', rx)
+    m = re.fullmatch(r'RX TRACE FIXTURE TXS uid=([0-9a-f]{8}) slots=3840(?: guard=1)? bytes=76800', rx)
     if not m or not int(m[1],16) or [l for l in lines if l.startswith('TX CYCLE ')] != [
             f'TX CYCLE uid={m[1]} slots=3840']:
         raise ValueError('inconsistent fixture UID or length')
     build, = [l for l in lines if l.startswith('TX BUILD ')]
-    if not build.endswith('rxgain=32 pattern=late cycle=3840'):
+    suffix = ' input=1' if 'guard=1' in rx.split() else ''
+    if not build.endswith('rxgain=32 pattern=late cycle=3840'+suffix):
         raise ValueError('missing endurance build')
     return 4, int(m[1],16)
 
@@ -87,6 +88,8 @@ def check(path, mode):
         if repeats>1 or records('RX TRACE PREP ') or records('RX TRACE PRIME ') or records('RX TRACE REPLIES '):
             summary = one('RX TRACE REPLIES ')
             if repeats>1:
+                if one('RX TRACE FIXTURE ').get('guard')=='1':
+                    require(summary.get('blocked')=='0','fixture guard rejected an unsafe channel packet')
                 parts = [l for l in lines if l.startswith('RX TRACE CODES ')]
                 require(len(parts)==int(summary['chunks'])==repeats,'missing reply chunks')
                 codes = ''

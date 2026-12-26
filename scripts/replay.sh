@@ -45,3 +45,7 @@ for series in band phase combined revised reset priority seek seek-reset; do
     python3 scripts/acquisition_report.py --manifest "$logs/acquisition/$series.sha256" \
         --experiment "$series" "$logs/acquisition/$series"
 done
+cc -std=c11 -O2 -Wall -Wextra -Werror -Iscripts tests/fixture_guard.c -o .local/fixture_guard
+.local/fixture_guard
+python3 tests/check_endurance.py
+python3 scripts/endurance_report.py "$logs/endurance"

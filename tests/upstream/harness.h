@@ -122,3 +122,8 @@ static void check_freq(uint32_t reg, unsigned ch, unsigned slot) {
     double error = reg * FREQ_STEP - (2400.4e6 + ch * 1e6);
     CHECK(fabs(error) < 2.31 * FREQ_STEP, "slot %u channel %u is off by %.0f Hz", slot, ch, error);
 }
+
+#if ELRS == 4
+// CRC-valid, but contradicts the bench fixture. See docs/endurance.md.
+static constexpr uint8_t observed_2908[] = {0xdc,0xe8,0x0d,0x0d,0xe2,0xbb,0xe2,0xcf};
+#endif

@@ -18,11 +18,11 @@ def validate(cmd, reply, cycle=False):
     if cmd in EXPECTED:
         valid = reply == EXPECTED[cmd]
     elif cmd == 'TRACE FIXTURE':
-        valid = re.fullmatch(r'TXS uid=[0-9a-f]{8} slots=3840 bytes=76800',reply)
+        valid = re.fullmatch(r'TXS uid=[0-9a-f]{8} slots=3840 guard=1 bytes=76800',reply)
     elif cmd.startswith('TRACE CODES '):
         valid = re.fullmatch(r'TXS chunk='+cmd[-1]+r' codes=(?:[FQ][0-9abc]){0,60}',reply)
     elif cmd == 'TRACE REPLIES' and cycle:
-        m = re.fullmatch(r'TXS cal=\d+ n=(\d+) chunks=4',reply)
+        m = re.fullmatch(r'TXS cal=\d+ n=(\d+) chunks=4 blocked=\d+',reply)
         valid = m and int(m[1])<=240
     elif cmd == 'TRACE BUILD':
         valid = re.fullmatch(r'TXS elf=[0-9a-f]{64}', reply)
@@ -42,7 +42,8 @@ def validate(cmd, reply, cycle=False):
     elif cmd == 'TRACE STATE':
         valid = re.fullmatch(r'TXS updates=\d+ age_ms=\d+ lost=[01] trips=\d+ cutoff_ms=\d+',reply)
     elif cmd.startswith('TRACE ') and cmd[6:].isdigit():
-        valid = re.fullmatch(r'TXS(?: [0-9a-f]{36}){1,4}',reply)
+        size = 40 if cycle else 36
+        valid = re.fullmatch(rf'TXS(?: [0-9a-f]{{{size}}}){{1,4}}',reply)
     else:
         prefix = {'TXSERCH?':'channels us ', 'TXN?':'t=', 'TXW?':'why ',
                   'TXACQ?':'acq ', 'TXHEAT?':'heat ', 'TRACE STOP':'records='}
@@ -220,10 +221,17 @@ def main():
             raise RuntimeError(f'RX thermal stop at {args.stop_c} C. Allow cooling. {heat}')
         if not args.maintenance: ask('TXRATE 27')
         if args.trace:
-            suffix=' cycle=3840' if args.cycle_uid else ''
+            suffix=' cycle=3840 input=1' if args.cycle_uid else ''
             if not re.fullmatch(r'BUILD elf=[0-9a-f]{64} rxgain=\d+ pattern=late'+suffix,build):
                 raise RuntimeError('Trace requires the profile TX build with late transitions')
-            ask('TRACE BUILD')
+            receiver_build = ask('TRACE BUILD')
+            if args.cycle_uid:
+                manifest = args.log.with_suffix('.sha256')
+                hashes = {pathlib.Path(name).name:digest for digest,name in
+                          (line.split() for line in manifest.read_text().splitlines())}
+                if ('elf='+hashes['s3link.elf'] not in build.split() or
+                        'elf='+hashes['esp_sdr.elf'] not in receiver_build.split()):
+                    raise RuntimeError(f'Firmware differs from {manifest}. Verify both boards.')
             ask('TXOUT?')
             ask('TXSER?')
             if args.cycle_uid and f'uid={args.cycle_uid}' not in ask('TRACE FIXTURE').split():
@@ -332,6 +340,11 @@ def main():
             finally:
                 for sig, handler in old.items():
                     signal.signal(sig,handler)
+    if args.cycle_uid:
+        # Sampling channel snapshots missed a bad RC packet at slot 2908.
+        # Always replay every decoded packet before declaring success.
+        from endurance_report import audit
+        audit(args.log)
     check(args.log, 'fixture' if args.fixture else 'stats' if args.telemetry else 'v4')
 
 if __name__ == '__main__':

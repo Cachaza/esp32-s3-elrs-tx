@@ -352,5 +352,17 @@ int main() {
     sessions(256,false,true);
     pretuned_syncs(256);
     pretuned_syncs(256,true);
+
+    link_t observed;
+    set_uid(1,&observed);
+    CHECK(FHSSsequence[2908/4%240]==38,"unexpected hop");
+    OtaNonce = uint8_t(2908);
+    OTA_Packet_s bad = {};
+    memcpy(&bad,observed_2908,8);
+    CHECK(OtaValidatePacketCrc(&bad),"fixture mismatch should pass OTA CRC");
+    isArmed = false;
+    bool ack = OtaUnpackChannelData(&bad,ChannelData);
+    CHECK(ack && isArmed && ChannelData[2]>CRSF_CHANNEL_VALUE_MID,"wrong decode of slot 2908");
+    puts("v4 RX accepted CRC and unpacked arm high at slot 2908");
 #endif
 }

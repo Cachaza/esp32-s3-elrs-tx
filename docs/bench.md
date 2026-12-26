@@ -4,13 +4,15 @@
 
 Start with the dry build. It omits the radio driver. For RF tests, use a shielded enclosure or an attenuated conducted connection with no vehicle or actuators attached.
 
+The [longer test](endurance.md#a-bad-channel-update-passed-crc) uncovered a CRC-valid channel error with the arm bit set. Use the guarded test images for the new experiments. The guard relies on known test inputs and cannot validate live controls.
+
 ## Radio settings
 
 The tests for [ExpressLRS 3.6.4](https://github.com/ExpressLRS/ExpressLRS/tree/b61c9e24305b2f80046a5e0b3c4edf56c4f059a3) and [the 4.x revision I tested](https://github.com/ExpressLRS/ExpressLRS/tree/ae3e588bd24490777c651413b37b9572468883c5) used Wide switch mode, eight-byte packets and UID-based frequency hopping. The LoRa settings are 250 Hz, SF6, 812.5 kHz bandwidth and long-interleaved 4/8 coding.
 
 - **Controls.** The CRSF parser reads 16 channels. Wide sends four proportional sticks, an arm bit and rotating auxiliary values through CH12. The transmit power field stays at zero.
 - **Telemetry.** On 4.x the transmitter listens every 16th slot, acknowledges fragments and reassembles CRSF messages. There's no return telemetry on 3.x.
-- **Timing.** Each command runs at most one sequence of 240 hops. With four slots per hop and 4 ms per slot, that's 960 slots in 3.84 seconds. The radio visits the sync frequency every 80 hops. With telemetry enabled, 60 slots are set aside for replies. Setup takes a little longer.
+- **Timing.** The standard commands run at most one sequence of 240 hops. The [endurance fixture](endurance.md) runs four sequences and requires the dedicated TX and RX images. With four slots per hop and 4 ms per slot, that's 960 slots in 3.84 seconds. The radio visits the sync frequency every 80 hops. With telemetry enabled, 60 slots are set aside for replies. Setup takes a little longer.
 - **Bench limits.** The driver uses its lowest gain setting. The firmware forces CH3 and CH5 low and stops live scheduling at the first 4 ms slot check more than 16 ms after a valid RC parse. That's one hop. Those channels assume the usual throttle and arm mapping. Check your own mapping before connecting anything.
 
 There's no continuous mode, on-air binding wizard, model match, handset configuration menu, dynamic power or listen-before-talk. [Check the signal and pinout](handset.md) before connecting a handset.
@@ -121,6 +123,7 @@ Use LF-terminated ASCII at 115200 baud on the TX console. Send one command and w
 | `SHIELDED UART 4 12345679` | RF with real handset input, GPIO17 receive only |
 | `SHIELDED TLM 4 12345679` | Built-in controls with telemetry |
 | `SHIELDED FIXTURE 4 12345679` | UART simulator with telemetry |
+| `SHIELDED CYCLE 4 12345679` | Dedicated [15.36 s fixture](endurance.md#run-one-rf-fixture) only. Use the host script for stop handling and full payload checks. |
 | `SHIELDED RADIO 4 12345679` | Live handset with telemetry, actively drives single-wire replies |
 
 `BUILD` prints the TX ELF hash. RF builds also report the telemetry receive index. Set it with `RXGAIN 16` (two decimal digits, 00 to 63). It persists until reset, defaults to 63 and leaves transmit power unchanged. Use the dry image for `BADCRC 4 12345679` and `LOSS 4 12345679`. These inject a stream of bad CRCs after one block and alternating bad records respectively.

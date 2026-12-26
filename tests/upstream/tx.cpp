@@ -293,5 +293,19 @@ int main() {
     schedule(256,true);
     puts("Search-band sync experiment");
     schedule(256,false,true);
+
+    // Independent of the bench input, legal Wide values can encode the
+    // unexpected trace bytes exactly. This does not identify their source.
+    link_t observed;
+    begin_link(&observed,1);
+    OtaNonce = uint8_t(2908);
+    ChannelData[0]=954; ChannelData[1]=1510; ChannelData[2]=1044;
+    ChannelData[3]=1375; ChannelData[4]=1792; ChannelData[10]=1055;
+    isArmed = CRSF_to_BIT(ChannelData[4]);
+    OTA_Packet_s legal = {};
+    OtaPackChannelData(&legal,ChannelData,true);
+    OtaGeneratePacketCrc(&legal);
+    CHECK(!memcmp(&legal,observed_2908,8),"unexpected Wide encoding %s",hex8(&legal));
+    puts("v4 TX reproduced the rejected slot 2908 bytes from legal inputs");
 #endif
 }
