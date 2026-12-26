@@ -85,17 +85,18 @@ static bool hear_sync(uint8_t *d) {
 }
 
 // Cold acquisition from one sync packet, then a full session with random packet loss.
-static void sessions(unsigned uids, bool early=false) {
+static void sessions(unsigned uids, bool early=false, bool band=false) {
     unsigned long received = 0, lost = 0, foreign = 0;
     for (unsigned u = 0; u < uids; ++u) {
         link_t l, other;
         power_on(&l, u);
         l.early_sync = early;
-        l.telemetry = early || (ELRS == 4 && (u & 1));
+        l.band_sync = band;
+        l.telemetry = early || band || (ELRS == 4 && (u & 1));
         rc_t rc;
         any_rc(&rc);
         // Join at any of the 12 sync visits within the 256-hop nonce period.
-        unsigned start = early ? 1 : 1 + 320 * (rnd() % 12);
+        unsigned start = (early || band) ? 1 : 1 + 320 * (rnd() % 12);
         WORD_ALIGNED_ATTR uint8_t d[sizeof(OTA_Packet_s)];
         // A sync for a different bound UID must not connect.
         uint8_t uid[4];
@@ -171,7 +172,7 @@ static void sessions(unsigned uids, bool early=false) {
         for (int i = 5; i < 12; ++i) CHECK(seen[i], "CH%d never sent", i + 1);
     }
     printf("v%d RX sessions: %u %s, %lu packets decoded, %lu dropped, %lu foreign syncs ignored\n",
-           ELRS, uids, early ? "joins at slot 1 with additional syncs" : "cold starts",
+           ELRS, uids, (early || band) ? "joins at slot 1 with additional syncs" : "cold starts",
            received, lost, foreign);
 }
 
@@ -343,6 +344,8 @@ int main() {
     scan_model();
     puts("Early sync experiment");
     sessions(256,true);
+    puts("Search-band sync experiment");
+    sessions(256,false,true);
     pretuned_syncs(256);
 #endif
 }

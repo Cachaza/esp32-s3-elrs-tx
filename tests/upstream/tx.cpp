@@ -91,15 +91,16 @@ static void begin_link(link_t *l, unsigned n) {
 }
 
 // Run timerCallback -> SendRCdataToRF -> TXdoneISR and compare every slot.
-static unsigned long schedule(unsigned uids, bool early=false) {
+static unsigned long schedule(unsigned uids, bool early=false, bool band=false) {
     unsigned long sent = 0, syncs = 0, quiet = 0;
     enum { RUN = 2 * 4 * HOPS + 256 };  // two hop cycles and eight nonce wraps
-    for (unsigned u = 0; u < uids; ++u) for (int tlm = early; tlm <= (ELRS == 4); ++tlm) {
+    for (unsigned u = 0; u < uids; ++u) for (int tlm = early || band; tlm <= (ELRS == 4); ++tlm) {
         config.tlm = tlm ? TLM_RATIO_1_16 : TLM_RATIO_NO_TLM;
         link_t l;
         begin_link(&l, u);
         l.telemetry = tlm;
         l.early_sync = early;
+        l.band_sync = band;
         for (unsigned slot = 1; slot <= RUN; ++slot) {
             rc_t rc;
             any_rc(&rc);
@@ -117,6 +118,9 @@ static unsigned long schedule(unsigned uids, bool early=false) {
             // Request exactly the experimental sync slots via the upstream
             // immediate-sync path. This tests packet equivalence, not its policy.
             if (early && slot >= 5 && slot <= 293 && (slot-5)%32==0) syncSpamCounter = 1;
+            int offset_khz = 1000 * (int(FHSSsequence[(slot/4)%240])-40) + 400;
+            if (band && slot<960 && slot%4==2 && (slot/4)%80 &&
+                abs(offset_khz)<7450) syncSpamCounter = 1;
             unsigned before = mockRadio.count;
             timerCallback();
             CHECK(OtaNonce == (uint8_t)slot, "nonce");
@@ -287,5 +291,7 @@ int main() {
 #if ELRS == 4
     puts("Early sync experiment");
     schedule(256,true);
+    puts("Search-band sync experiment");
+    schedule(256,false,true);
 #endif
 }

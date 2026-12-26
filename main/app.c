@@ -305,7 +305,7 @@ static void command(char *s) {
         puts("BAD RC");
     } else {
         bool tx = false, live = false, tlm = false;
-        bool fixture = false, radio = false, early = false;
+        bool fixture = false, radio = false, early = false, band = false;
         fixture_mode_t mode = FIX_NORMAL;
         const char *id = NULL;
         if (!strncmp(s,"DROP ",5)) { live = fixture = true; mode = FIX_DROP; id = s+5; }
@@ -317,6 +317,10 @@ static void command(char *s) {
         if (!strncmp(s,"UART ",5)) { id = s+5; live = true; }
 #if BENCH_RF
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+        if (!strcmp(s,"SHIELDED BAND 4 12345679")) {
+            tx = tlm = live = fixture = band = true;
+            id = "4 12345679";
+        }
         if (!strcmp(s,"SHIELDED ACQUIRE 4 12345679")) {
             tx = tlm = live = fixture = early = true;
             id = "4 12345679";
@@ -336,6 +340,7 @@ static void command(char *s) {
         link_init(&link_state,uid,id[0]-'0');
         link_state.telemetry = tlm;
         link_state.early_sync = early;
+        link_state.band_sync = band;
 #if BENCH_RF
         if (tlm) telemetry_begin(&link_state);
 #endif
@@ -357,7 +362,7 @@ static void command(char *s) {
 #endif
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
         profile(begin,idle0,idle1,tx,fixture);
-        if (tx && fixture) printf("STARTUP extra=%u\n",link_state.early_sync);
+        if (tx && fixture) printf("STARTUP extra=%u\n",link_state.band_sync ? 2u : link_state.early_sync);
 #endif
         // A second queued command must not launch another cycle.
         while (getchar() != EOF) {}

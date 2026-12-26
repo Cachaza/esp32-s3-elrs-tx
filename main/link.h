@@ -6,7 +6,7 @@
 enum { CHANNELS = 16, HOPS = 240, SLOT_US = 4000, RC_LEN = 26, RC_MAX = RC_LEN+1 };
 typedef struct { uint8_t bytes[RC_MAX], used; } parser_t;
 typedef struct { uint16_t ch[CHANNELS]; } rc_t;
-typedef struct { uint8_t uid[4], hop[HOPS], version; bool telemetry, ack, early_sync; } link_t;
+typedef struct { uint8_t uid[4], hop[HOPS], version; bool telemetry, ack, early_sync, band_sync; } link_t;
 bool crsf_push(parser_t *p, uint8_t byte, rc_t *out);
 void link_init(link_t *l, const uint8_t uid[4], unsigned version);
 uint8_t channel(const link_t *l, uint32_t slot);

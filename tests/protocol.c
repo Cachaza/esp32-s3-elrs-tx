@@ -80,8 +80,42 @@ static void test_early_sync(void) {
     }
 }
 
+// A block contains one visit per channel. Exhaust every slot including
+// the following sequence to catch unintended repeats and Wide starvation.
+static void test_band_sync(void) {
+    rc_t rc = {0};
+    for (unsigned v=3; v<=4; ++v) for (unsigned t=0; t<=1; ++t) {
+        link_t normal;
+        link_init(&normal,(const uint8_t[]){0x12,0x34,0x56,0x79},v);
+        normal.telemetry=t;
+        link_t band=normal;
+        band.band_sync=true;
+        unsigned changes=0, previous=0, aux[7]={0};
+        for (unsigned n=1; n<=2*HOPS*4; ++n) {
+            uint8_t a[8],b[8];
+            packet(&normal,n,&rc,a);
+            packet(&band,n,&rc,b);
+            int khz=1000*(channel(&normal,n)-40)+400;
+            if (v==4 && t && n<960 && n%4==2 && (n/4)%80 && khz>-7450 && khz<7450) {
+                assert((a[0]&3)==0 && (b[0]&3)==2 && b[1]==n/4 && b[2]==(uint8_t)n);
+                ++changes;
+            } else assert(!memcmp(a,b,8));
+            if ((t && n%16==0) || (b[0]&3)!=0) continue;
+            assert(n-previous<=3);
+            previous=n;
+            unsigned index=(n+((n>>3)&1))&7;
+            if (index<7) {
+                assert(n-aux[index]<=16);
+                aux[index]=n;
+            }
+        }
+        assert(changes==(v==4 && t ? 42 : 0));
+    }
+}
+
 int main(void) {
     test_early_sync();
+    test_band_sync();
     test_fragment_priority();
     parser_t p = {0};
     rc_t rc = {0};

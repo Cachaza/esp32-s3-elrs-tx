@@ -44,7 +44,7 @@ bool crsf_push(parser_t *p, uint8_t byte, rc_t *out) {
 
 void link_init(link_t *l, const uint8_t uid[4], unsigned version) {
     l->version = version;
-    l->early_sync = l->telemetry = l->ack = false;
+    l->band_sync = l->early_sync = l->telemetry = l->ack = false;
     unsigned sync = version == 4 ? 40 : 41;
     memcpy(l->uid, uid, 4);
     uint32_t seed = ((uint32_t)uid[0] << 24 | uid[1] << 16 | uid[2] << 8 | uid[3]) ^ version;
@@ -98,6 +98,13 @@ void packet(const link_t *l, uint32_t slot, const rc_t *rc, uint8_t d[8]) {
     // away from the reply at offset 0 and the normal sync at slot 1.
     bool extra = l->early_sync && l->version == 4 && l->telemetry &&
                  slot < 80 * 4 && slot % 32 == 5;
+    // The pinned S3 searches 2440 MHz +/- 7.45 MHz. Give it two
+    // preceding slots on the same hop to find the frame delimiter.
+    // Leave the normal sync channel alone, including the slot after SYNC.
+    if (l->band_sync && l->version == 4 && l->telemetry && slot < 4*HOPS && slot%4 == 2) {
+        unsigned ch = l->hop[index];
+        extra = ch >= 33 && ch <= 47 && ch != 40;
+    }
     if (extra || (index % 80 == 0 && slot % 4 == 1)) {
         d[0] = 2;
         d[1] = index;
