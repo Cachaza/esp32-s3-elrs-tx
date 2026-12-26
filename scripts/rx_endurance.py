@@ -17,6 +17,14 @@ CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y''')
     replace('../../CMakeLists.txt','if(IDF_TARGET STREQUAL "esp32s3" AND CONFIG_SPIRAM)',
             'if(FALSE)')
     replace('../esp32s3/receiver.c','#if CONFIG_SPIRAM','#if 0 // keep burst buffers in SRAM')
+    # CONFIG_SPIRAM normally selects the incompatible ring decoder. Test
+    # actual buffer placement in this trace-only PSRAM configuration.
+    replace('turnaround.h','#if CONFIG_SPIRAM || CONFIG_FREERTOS_NUMBER_OF_CORES != 2 || !defined(ELRS_STAGE1_SIMD)',
+            """#if !CONFIG_SPIRAM_MODE_OCT || !CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY || !CONFIG_SPIRAM_USE_CAPS_ALLOC
+#error "Use the N16R8 endurance configuration for the trace"
+#endif
+#if defined(ELRS_RING) || defined(ELRS_PSRAM_BUFS) || ELRS_WORKBUF != 0x3fcb0000u || ELRS_WORKBUF2 != 0x3fcc4000u || CONFIG_FREERTOS_NUMBER_OF_CORES != 2 || !defined(ELRS_STAGE1_SIMD)""")
+    replace('turnaround.h','SIMD burst mode without PSRAM','SIMD burst mode with internal RF buffers')
     replace('clean_cmd.h','static bench_record_t trace[240*4];',
             'EXT_RAM_BSS_ATTR static bench_record_t trace[240*4*4];')
     replace('turnaround.h','static char trace_codes[60*2+1]; // 960 slots, one reply per 16',

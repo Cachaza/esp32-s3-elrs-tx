@@ -180,6 +180,12 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
             // Resume at the nominal end of nine banks. An ordinary uplink
             // also has a radio close step that a listening slot skips.
 #if BENCH_ENDURANCE
+            // A host cancellation (or any queued byte) ends this fixture
+            // at the next reply window, at most 16 slots apart.
+            if (mode==FIX_CYCLE) {
+                if (getchar()!=EOF) return -ECANCELED;
+                clearerr(stdin);
+            }
             // Check in a listening slot every 3.84 s, including the end.
             if (mode==FIX_CYCLE && slot%SLOTS==0 &&
                 10*phy_get_tsens_value()-temperature_sensor_ll_load_calib_param() >= 600)
@@ -376,6 +382,10 @@ static void command(char *s) {
         unsigned slots=SLOTS;
 #if BENCH_ENDURANCE
         if (mode==FIX_CYCLE) {
+            if (10*phy_get_tsens_value()-temperature_sensor_ll_load_calib_param() >= 600) {
+                puts("TX thermal stop at 60 C. Allow cooling.");
+                return;
+            }
             slots=MAX_SLOTS;
             printf("CYCLE uid=%s slots=%u\n",id+2,slots);
         }
