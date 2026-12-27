@@ -20,7 +20,7 @@ class Cleanup(unittest.TestCase):
         for result in (b'',b'RESULT tx=1 rc=-140 frames=225',b'RESULT tx=1 rc=0 frames=3600',
                        b'RESULT tx=1 rc=0 frames=20'):
             events=[]
-            tx=Mock()
+            tx=Mock(timeout=.2)
             tx.write.side_effect=lambda data: events.append(data)
             tx.readline.side_effect=lambda: events.append('read') or result
             with patch('bench4.time.monotonic',side_effect=[0,1,7]):
@@ -32,6 +32,16 @@ class Cleanup(unittest.TestCase):
                 else:
                     cleanup()
             self.assertEqual(events,[b'!','TXOFF','TXDEMO 0','TXHEAT?','read','dump'])
+
+    def test_abort_at_soak_sample_deadline(self):
+        tx=Mock(timeout=.001)  # shortest read in the soak monitor
+        # Model a USB delivery gap of 8 ms after the first 16 bytes.
+        result=b'RESULT tx=1 rc=-140 frames=225\n'
+        tx.readline.side_effect=lambda: result if tx.timeout>=.008 else result[:16]
+        log=Mock()
+        finish(Mock(),Mock(),True,None,abort=(tx,log))
+        tx.write.assert_called_once_with(b'!')
+        log.assert_called_once_with('TX',result.decode().strip())
 
     def test_bad_shutdown(self):
         for bad_summary in (False,True):

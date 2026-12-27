@@ -72,6 +72,10 @@ def confirm_stop(tx, log, expected_frames=3600):
     # Reuse the short fixture's 6 s command budget, including serial delays.
     start = time.monotonic()
     try:
+        # Soak polling can leave a 1 ms timeout. Restore at least the normal
+        # 200 ms TX read window so a USB delivery gap won't split RESULT.
+        if tx.timeout is not None and tx.timeout < .2:
+            tx.timeout = .2
         while time.monotonic()-start < 6:
             line = tx.readline().decode(errors='replace').strip()
             if line:
