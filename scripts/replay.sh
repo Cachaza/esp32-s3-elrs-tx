@@ -49,3 +49,7 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -Iscripts tests/fixture_guard.c -o .local/
 .local/fixture_guard
 python3 tests/check_endurance.py
 python3 scripts/endurance_report.py "$logs/endurance"
+python3 tests/check_soak.py
+python3 scripts/soak_report.py "$logs/soak/"*.log
+python3 scripts/soak_pll.py "$logs/soak/long.log" "$logs/soak/reserve.log"
+python3 scripts/soak_pairs.py "$logs/soak"

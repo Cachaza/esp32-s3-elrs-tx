@@ -193,9 +193,32 @@ def audit(path):
     if 'early' in event:
         expected_tx, _, expected_rx = simulate(uid, slots, 2)
         pll.update(early=int(event['early']), predicted=len(expected_rx),
-                   matches=(int(event['early'])==len(expected_rx) and tries==windows and
-                            [16*i for i in full_attempts]==expected_tx))
-    return dict(integrity='pass', pll=pll, rc_pct=round(100*len(rc)/total,4),
+                   early_matches=int(event['early'])==len(expected_rx),
+                   all_windows_attempted=tries==windows,
+                   tx_full_count_matches=len(full_attempts)==len(expected_tx))
+    setting = rows('RX TRACE RECOVER')
+    recovery = {}
+    if setting or rows('RX TRACE RECOVER?'):
+        command, = setting
+        summary = one('RX TRACE RECOVER?')
+        mode = int(command['recover'])
+        recovery = {k:int(v) for k,v in summary.items()}
+        if 'end' in recovery:
+            require(f'RX TRACE RECOVER {mode} {slots} TXOK recover={mode}' in lines and
+                    recovery['end']==slots and
+                    0<recovery['posts']<=recovery['planned']-recovery['skipped']<=windows-1 and
+                    0<=recovery['demoted']<=recovery['planned'], 'recovery interval')
+        else:
+            # Early control counted idle captures during serial output.
+            # Exclude it from paired results, keep the full packet audit.
+            require(mode==0 and 'RX TRACE RECOVER 0 TXOK recover=0' in lines,
+                    'unbounded recovery mode')
+            recovery['unbounded']=True
+        require(mode==recovery['recover'] and mode in (0,1) and
+                0<=recovery['whole']+recovery['fallback']<=recovery.get('planned',windows) and
+                (recovery['whole']>0 if mode else recovery['whole']==recovery['fallback']==0),
+                'recovery mode')
+    return dict(integrity='pass', pll=pll, recovery=recovery, rc_pct=round(100*len(rc)/total,4),
                 telemetry_pct=round(100*valid/windows,4),
                 target=(1000*len(rc)>=999*total and 1000*valid>=999*windows),
                 grid=dict(Counter(grid)), rc=len(rc), total=total, losses=sorted(Counter(n%16 for n in lost).items()),

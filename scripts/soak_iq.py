@@ -44,7 +44,7 @@ def extract(path):
             row = fields(line)
             require(int(row['iq'])*4==len(raw), 'IQ offset')
             raw.extend(bytes.fromhex(row['data']))
-    require(len(raw)==4*int(event['iq']) and len(raw)>=24*N*4, 'need two references and 22 symbols')
+    require(len(raw)==4*int(event['iq']) and len(raw)>=12*N*4, 'need one reference and 11 symbols')
     iq = np.frombuffer(raw, '>i2')
     q = iq[::2]+1j*iq[1::2]
     uid = int(fields(lines[0])['uid'],16)
@@ -52,7 +52,38 @@ def extract(path):
     return q, int(event['event']), uid
 
 
-def decode(q, compare=None):
+def short_decode(response, slot, uid, compare):
+    # The first 64 systematically interleaved bits directly contain the
+    # whitened nibbles. Only two parity bits remain in 11 complete chirps.
+    # Enumerate all offsets. Unlike the full decoder this uses CRC to select
+    # a word. Return ambiguity rather than choosing an expected payload.
+    matches = {}
+    for start in range(len(response)-11*N):
+        block = response[start:start+12*N:N]
+        bins = block[1:].argmax(axis=1)
+        if compare:
+            print(start,*score(block[1:],bins,compare))
+        gray = (bins-1)%CHIPS
+        bits = ((gray ^ (gray>>1))[:,None] >> np.arange(6)) & 1
+        nibbles = np.packbits(bits.ravel()[:64].reshape(4,16).T,bitorder='little',axis=1).ravel()
+        data = bytes((nibbles[::2]+16*nibbles[1::2]) ^ WHITEN)
+        if (np.array_equal(encode(data)[:11],bins) and
+                packet_crc(data,slot,slot%320==1,uid)==(data[0]>>2)*256+data[7]):
+            matches.setdefault(data,[]).append((start,bins))
+    require(len(matches)==1, f'short capture has {len(matches)} distinct CRC-valid words')
+    data, choices = next(iter(matches.items()))
+    start, bins = choices[0]
+    print('11-symbol replay with CRC selection, matching offsets',*[i for i,_ in choices])
+    return (0,None), start, data, bins
+
+
+def score(block,bins,compare):
+    for word in compare:
+        tones = encode(word)[:len(bins)]
+        yield round(block[np.arange(len(bins)),tones].sum()),int(sum(tones!=bins))
+
+
+def decode(q, slot, uid, compare=None):
     # Exhaust every whole-sample alignment containing all 24 chirps.
     # Choose the smallest Hamming distance, breaking ties on the energy
     # of the two known reference chirps. No CRC or expected bytes in search.
@@ -60,6 +91,8 @@ def decode(q, compare=None):
     up = np.exp(1j*np.pi*CHIPS*(t*t-t))
     refs = np.stack([np.roll(up,-2*i) for i in range(CHIPS)])
     response = abs(np.lib.stride_tricks.sliding_window_view(q,N) @ refs.conj().T)
+    if len(q)<24*N:
+        return short_decode(response,slot,uid,compare)
     best = None
     for start in range(len(q)-24*N+1):
         block = response[start:start+24*N:N]
@@ -67,11 +100,7 @@ def decode(q, compare=None):
         data, errors = hard_decision(bins)
         key = errors, -float(block[:2,0].sum())
         if compare:
-            scores = []
-            for word in compare:
-                tones = encode(word)
-                scores.append((round(block[2:][np.arange(22),tones].sum()),int(sum(tones!=bins))))
-            print(start, *scores)
+            print(start,*score(block[2:],bins,compare))
         if best is None or key < best[0]:
             best = key, start, data, bins
     return best
@@ -99,14 +128,14 @@ def main(path, scan=False):
             compare.append(historical)
         print('sample offset, then (sum of correlation magnitudes, tone mismatches) per word')
         print('words',*(d.hex() for d in compare))
-    (errors, _), start, data, bins = decode(q,compare)
+    (errors, _), start, data, bins = decode(q,slot,uid,compare)
     valid = packet_crc(data,slot,slot%320==1,uid) == (data[0]>>2)*256+data[7]
     print(f'{len(q)} samples, offset {start}, bit corrections {errors}, bytes {data.hex()}, CRC {valid}')
     require(valid and expected==recorded==data, 'diagnostic mismatch')
     if probe:
         audit(path)
-        require(slot==2908 and errors==0 and np.array_equal(bins,encode(data)), 'probe replay')
-    if probe and data.hex()=='54000004c0bf6bcd':
+        require(slot==2908 and errors==0 and np.array_equal(bins,encode(data)[:len(bins)]), 'probe replay')
+    if probe and len(bins)==22 and data.hex()=='54000004c0bf6bcd':
         # Historical bytes, not historical IQ. Compare the entire packet
         # as well as the first ten tones, without fitting a common shift.
         delta = (encode(historical)-bins+32)%64-32

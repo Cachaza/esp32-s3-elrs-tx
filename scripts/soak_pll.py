@@ -45,7 +45,10 @@ def compare(path):
     reserve = 2 if 'early' in event else 0
     send, listen, early = simulate(uid, slots, reserve)
     codes = ''.join(fields(l)['codes'] for l in lines if l.startswith('RX TRACE CODES '))
-    require(len(codes)==slots//8,'need one code per scheduled telemetry window')
+    # Codes name attempts, not skipped windows. Only map to absolute
+    # positions if every window was attempted.
+    require(len(codes)<=slots//8 and len(codes)%2==0,'bad reply codes')
+    complete = len(codes)==slots//8
     full = [16*(i+1) for i in range(len(codes)//2) if codes[2*i]=='F']
     masks = [bitmap(fields(l)['mask']) for l in lines if l.startswith('RX TRACE PAGE ')]
     def missing(n):
@@ -54,7 +57,8 @@ def compare(path):
     starts = [s + (1 if s%16==0 else 0) for s in listen]
     starts = [n+1 if n%320==1 else n for n in starts]
     print(path.name, 'TX full retunes predicted/observed',len(send),len(full),
-          'different slots',sorted(set(send)^set(full)),
+          'different slots',sorted(set(send)^set(full)) if complete else 'unmapped',
+          'unattempted windows',slots//16-len(codes)//2,
           'early RX predicted/observed',len(early),event.get('early','-'),
           'RC missed on first opportunity after predicted RX refresh',
           sum(map(missing,starts)), '/',len(starts))

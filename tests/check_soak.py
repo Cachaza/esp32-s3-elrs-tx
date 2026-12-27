@@ -63,6 +63,25 @@ class Replay(unittest.TestCase):
         self.mutate('grid-probe','GRID 60 ','GRID 61 ','grid order')
         self.mutate('grid-probe','valid=238 stats=202','valid=1 stats=1','telemetry')
 
+    def test_recovery(self):
+        self.mutate('pair1','end=3840','end=3841','recovery interval')
+        self.mutate('pair1','planned=239','planned=200','recovery interval')
+        self.mutate('pair1','TXOK recover=1','TXOK recover=0','recovery interval')
+
+    def test_reserve(self):
+        run = audit(root/'docs/evidence/soak/reserve.log')
+        self.assertEqual(run['pll']['early'],46)
+        self.assertTrue(run['pll']['early_matches'])
+        self.assertEqual(run['pll']['full_attempts'],[])
+        self.assertFalse(run['pll']['all_windows_attempted'])
+        self.assertEqual(run['windows']-run['tries'],1)
+        self.assertFalse(run['target'])
+
+    def test_partial(self):
+        self.mutate('partial','observed=1919','observed=1920','partial slot')
+        self.mutate('partial','TX PROOF 7 [0-9a-f]+','TX PROOF 7 deadbeef','TX payload page 7')
+        self.mutate('partial','^TX PROOF 7 .*\n','','missing TX pages')
+
     def test_host_loss(self):
         self.mutate('lease','rc=-116','rc=0','schedule')
         self.mutate('lease','renewals=0','renewals=1','lease')

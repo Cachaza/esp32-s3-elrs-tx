@@ -36,6 +36,12 @@ def run(args):
                                'TRACE SEEK','TRACE REPLIES','TRACE CODES')):
                 require(line.startswith('TXS '),f'{cmd}: {line}')
                 return line
+            if cmd.startswith('TRACE RECOVER '):
+                require(line==f'TXOK recover={args.recovery}', 'recovery mode unavailable')
+                return line
+            if cmd=='TRACE RECOVER?':
+                require(line.startswith('TXS recover='), 'missing recovery summary')
+                return line
             if cmd=='TRACE PROBE':
                 require(line=='TXOK probe','probe unavailable')
                 return line
@@ -46,6 +52,8 @@ def run(args):
             count = int(fields(ask('TRACE STOP'))['records'])
             require(0<=count<=61440,'RX trace overflow')
             event = fields(ask('TRACE EVENT'))
+            if args.recovery is not None:
+                ask('TRACE RECOVER?')
             if int(event['event']):
                 index=int(event['index'])
                 for i in range(max(0,index-4),min(count,index+5),4):
@@ -96,6 +104,9 @@ def run(args):
         try:
             ask('TXACQ 8 1')
             ask('TXACQ?')
+            if args.recovery is not None:
+                end = 1920 if args.test=='silence' else slots
+                ask(f'TRACE RECOVER {args.recovery} {end}')
             ask('TRACE START')
             tracing=True
             if args.test=='probe': ask('TRACE PROBE')
@@ -158,6 +169,8 @@ if __name__=='__main__':
     parser.add_argument('--log',required=True,type=Path)
     parser.add_argument('--uid',required=True)
     parser.add_argument('--cycles',type=int,required=True,choices=range(1,17))
+    parser.add_argument('--recovery',type=int,choices=(0,1),
+                        help='explicitly disable or enable the post-reply capture experiment')
     parser.add_argument('--test',choices=('normal','silence','probe'),default='normal')
     parser.add_argument('--shielded-no-actuators',action='store_true',required=True)
     args=parser.parse_args()

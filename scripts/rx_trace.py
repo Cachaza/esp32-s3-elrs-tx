@@ -294,3 +294,5 @@ if endurance:
     if sys.argv[1]=="--soak":
         import soak_rx
         soak_rx.apply(insert,replace,sys.argv[2])
+        import rx_recovery
+        rx_recovery.apply(insert,replace)
