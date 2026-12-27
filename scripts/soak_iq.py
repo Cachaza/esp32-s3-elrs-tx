@@ -52,6 +52,21 @@ def extract(path):
     return q, int(event['event']), uid
 
 
+def systematic_word(bins):
+    gray = (bins-1)%CHIPS
+    bits = ((gray ^ (gray>>1))[:,None] >> np.arange(6)) & 1
+    nibbles = np.packbits(bits.ravel()[:64].reshape(4,16).T,bitorder='little',axis=1).ravel()
+    data = bytes((nibbles[::2]+16*nibbles[1::2]) ^ WHITEN)
+    return data
+
+
+def correlate(q):
+    t = np.arange(N)/N
+    up = np.exp(1j*np.pi*CHIPS*(t*t-t))
+    refs = np.stack([np.roll(up,-2*i) for i in range(CHIPS)])
+    return abs(np.lib.stride_tricks.sliding_window_view(q,N) @ refs.conj().T)
+
+
 def short_decode(response, slot, uid, compare):
     # The first 64 systematically interleaved bits directly contain the
     # whitened nibbles. Only two parity bits remain in 11 complete chirps.
@@ -63,10 +78,7 @@ def short_decode(response, slot, uid, compare):
         bins = block[1:].argmax(axis=1)
         if compare:
             print(start,*score(block[1:],bins,compare))
-        gray = (bins-1)%CHIPS
-        bits = ((gray ^ (gray>>1))[:,None] >> np.arange(6)) & 1
-        nibbles = np.packbits(bits.ravel()[:64].reshape(4,16).T,bitorder='little',axis=1).ravel()
-        data = bytes((nibbles[::2]+16*nibbles[1::2]) ^ WHITEN)
+        data = systematic_word(bins)
         if (np.array_equal(encode(data)[:11],bins) and
                 packet_crc(data,slot,slot%320==1,uid)==(data[0]>>2)*256+data[7]):
             matches.setdefault(data,[]).append((start,bins))
@@ -87,10 +99,7 @@ def decode(q, slot, uid, compare=None):
     # Exhaust every whole-sample alignment containing all 24 chirps.
     # Choose the smallest Hamming distance, breaking ties on the energy
     # of the two known reference chirps. No CRC or expected bytes in search.
-    t = np.arange(N)/N
-    up = np.exp(1j*np.pi*CHIPS*(t*t-t))
-    refs = np.stack([np.roll(up,-2*i) for i in range(CHIPS)])
-    response = abs(np.lib.stride_tricks.sliding_window_view(q,N) @ refs.conj().T)
+    response = correlate(q)
     if len(q)<24*N:
         return short_decode(response,slot,uid,compare)
     best = None

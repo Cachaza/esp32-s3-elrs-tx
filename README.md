@@ -35,7 +35,7 @@ The [S3 telemetry filter](docs/maintenance.md#transmitter-filter) took at most 1
 
 The [upstream comparison](docs/upstream.md) checks packet bytes, hopping and telemetry against ExpressLRS source. The [bench tests](docs/validation.md) check timing, missed packets, channel freshness and software timeouts. The [HW-237 notes](docs/hw-237.md) cover the limits of reusing an nRF24 amplifier.
 
-The [longest bench runs](docs/soak.md) lasted 245.76 seconds at 250 Hz. After changing when the receiver refreshes its tuning cache, it applied 57,281 of 57,408 RC updates (99.78%). The transmitter decoded 3,831 of 3,840 telemetry windows (99.77%). Both missed my 99.9% target.
+With longer receiver recordings enabled, the S3 applied **99.925% and 99.911% of RC updates** in [two 245.76-second runs](docs/rc-loss.md) at 250 Hz. Each run included 57,408 scheduled RC updates and 3,840 telemetry windows. The transmitter decoded 3,836 replies both times (99.896%), one reply short of my 99.9% target. The [earlier tests](docs/soak.md) cover tuning and reply timing.
 
 The default builds stop after 3.84 seconds. The longer tests use separate firmware. A physical handset and a stock ExpressLRS receiver still need testing. Range, sustained operation beyond these runs, vehicle failsafe behavior and RF emissions are unverified.
 

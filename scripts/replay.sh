@@ -53,3 +53,5 @@ python3 tests/check_soak.py
 python3 scripts/soak_report.py "$logs/soak/"*.log
 python3 scripts/soak_pll.py "$logs/soak/long.log" "$logs/soak/reserve.log"
 python3 scripts/soak_pairs.py "$logs/soak"
+python3 tests/check_rc_loss.py
+python3 scripts/rc_report.py "$logs/rc"

@@ -2,6 +2,8 @@
 
 Two ESP32-S3 N16R8 boards ran the 4.x Wide fixture on an isolated bench. The TX generated CRSF over UART loopback. The RX ran the pinned villimikko firmware with physical outputs disabled. All measurements here use test UID `12345679` unless specified. The handset and a stock receiver were absent.
 
+The [RC loss experiments](rc-loss.md) repeat this test with longer receiver recordings and earlier capture after replies.
+
 ## Two 245.76 s runs
 
 Each test had 61,440 consecutive slots. Of these, 57,408 were RC updates, 192 were sync packets and 3,840 were reserved for telemetry. The denominators include acquisition, missed launches and failed decodes. The transmitter completed each run with 57,600 uplinks and 518,400 waveform buffer fills with zero reported deadline misses.

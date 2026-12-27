@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# -lt 6 || $1 != --shielded-no-actuators || $2 == "$3" || $6 != *.log ]]; then
-    echo "Usage: $0 --shielded-no-actuators TX_PORT RX_PORT UID CYCLES NEW.log [--test silence|probe|normal] [--recovery 0|1]" >&2
+    echo "Usage: $0 --shielded-no-actuators TX_PORT RX_PORT UID CYCLES NEW.log [--test silence|probe|normal] [--recovery 0|1] [--capture adaptive|whole] [--nap 0|1] [--loss-iq]" >&2
     exit 1
 fi
 tx=$2 rx=$3 uid=$4 cycles=$5 log=$6

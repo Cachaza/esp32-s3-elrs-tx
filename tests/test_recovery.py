@@ -131,6 +131,8 @@ class RecoveryTest(unittest.TestCase):
                 cmd = (rx/'clean_cmd.h').read_text()
                 loop = (rx/'elrs_cmd.h').read_text()
                 self.assertIn('TXERR outputs disabled',cmd)
+                self.assertEqual('TRACE LOSSIQ' in cmd, '--soak' in args)
+                self.assertEqual('rc_samples[' in loop, '--soak' in args)
                 if '--soak' not in args:
                     self.assertNotIn('TRACE RECOVER',cmd)
                     self.assertNotIn('rx_recovery_plan(',loop)

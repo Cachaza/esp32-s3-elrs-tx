@@ -7,10 +7,7 @@ import sys
 
 from analyze import expected_input, require
 from soak_pll import simulate
-
-
-def fields(line):
-    return dict(word.split('=', 1) for word in line.split() if '=' in word)
+from rc_loss import diagnose, fields
 
 
 def digest(h, data):
@@ -218,7 +215,8 @@ def audit(path):
                 0<=recovery['whole']+recovery['fallback']<=recovery.get('planned',windows) and
                 (recovery['whole']>0 if mode else recovery['whole']==recovery['fallback']==0),
                 'recovery mode')
-    return dict(integrity='pass', pll=pll, recovery=recovery, rc_pct=round(100*len(rc)/total,4),
+    capture = diagnose(lines,event,pages,lost,rc)
+    return dict(integrity='pass', capture=capture, pll=pll, recovery=recovery, rc_pct=round(100*len(rc)/total,4),
                 telemetry_pct=round(100*valid/windows,4),
                 target=(1000*len(rc)>=999*total and 1000*valid>=999*windows),
                 grid=dict(Counter(grid)), rc=len(rc), total=total, losses=sorted(Counter(n%16 for n in lost).items()),
