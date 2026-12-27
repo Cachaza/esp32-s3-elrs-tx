@@ -1,0 +1,30 @@
+sent 54000004c0bf6bcd received dce80d0de2bbe2cf
+nonces that validate it [92]
+tone shift, matches out of 10 (-1, 9)
+latency us, slots 2904-2911 [2137, 2135, 2134, 2133, 2923, 2205, 2184, 7271]
+isolated short capture path 1 n 13423 us 2058 to 3108 2700 us or more 2
+isolated short capture path 2 n 18 us 2355 to 2604 2700 us or more 0
+isolated short capture path 3 n 6 us 2771 to 2976 2700 us or more 6
+missing RC slots 965 in 50 runs, 167 in the 13 up to the incident
+grid-probe 2908 live accepted host path 1 54000004c0bf6bcd quick look tone shift (0, 10)
+final-probe 2908 live accepted host path 1 54000004c0bf6bcd quick look tone shift (0, 10)
+mirror-probe 2908 live accepted host path 1 90000004c0bf6b20 quick look tone shift (0, 10)
+miss-adapt 394 live rejected host rejected quick look tone shift (1, 8)
+miss-adapt 867 live rejected host rejected quick look tone shift (2, 9)
+miss-adapt 1350 live rejected host rejected quick look tone shift (0, 8)
+miss-adapt 1833 live rejected host rejected quick look tone shift (0, 10)
+miss-adapt 2370 live rejected host rejected quick look tone shift (13, 9)
+miss-adapt 2607 live rejected host rejected quick look tone shift (0, 9)
+miss-adapt 2908 live rejected host rejected quick look tone shift (0, 8)
+miss-whole 1167 live rejected host rejected quick look tone shift (0, 7)
+miss-whole 3474 live rejected host rejected quick look tone shift (24, 10)
+miss-whole 3663 live rejected host rejected quick look tone shift (0, 7)
+miss-whole 3921 live rejected host rejected quick look tone shift (13, 9)
+miss-whole 5689 live rejected host rejected quick look tone shift (0, 10)
+miss-whole 7599 live rejected host rejected quick look tone shift (-11, 7)
+noise {'correct': 148345, 'correct_by_swap': 10209, 'failed': 251655, 'words': 1555454, 'wrong': 50} if CRC were random 94.9 by path {1: 3, 3: 47} after swaps 39 arm or throttle 38
+  examples ['3:2:d48c8814e0ae6bcd', '1:0:5c00008d51366bcd', '3:2:54222024c0bf63c5', '3:6:54022237d0bf7bcf']
+burst {'failed': 253316, 'words': 2187848, 'correct': 146684, 'correct_by_swap': 13121, 'wrong': 74} if CRC were random 133.5 by path {1: 6, 3: 68} after swaps 60 arm or throttle 55
+  examples ['3:1:d4101219c1bf7bce', '3:5:d402c6dc09bb728f', '3:4:9800808c68dd6703', '3:6:9c0c21385f0ecc5e']
+tone {'correct': 315401, 'correct_by_swap': 20545, 'failed': 84599, 'words': 360201, 'wrong': 4} if CRC were random 22.0 by path {3: 4} after swaps 4 arm or throttle 1
+  examples ['3:1:5c0a46c987f972e7']

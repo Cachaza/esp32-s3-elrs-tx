@@ -1,0 +1,3 @@
+# A dedicated 15.36 s fixture occupies core 1 through the 0.33 s RF setup
+# and burst. Allow 17 s including logging margin. Keep both watchdogs on.
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=17

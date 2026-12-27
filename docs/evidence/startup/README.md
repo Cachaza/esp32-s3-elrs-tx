@@ -1,0 +1,5 @@
+# Startup trial provenance
+
+The [normal and early comparison](../../startup.md) used the same two images across all 28 logs. The firmware builds started at clean source revision `e42bf202a08f7e76592e5969e7b820460854eb3a` with dependencies in [sources.lock](../../../sources.lock). Both project version strings were `e42bf20`. The host orchestration and analysis were developed separately. The [manifest](firmware.sha256) identifies both app binaries and both ELF files. Each trace records both ELF hashes. The receiver is a generated copy with trace instrumentation. The later edit to its generator only clarified a Python comment.
+
+The [host oracle](upstream.log) includes additional pre-tuned checks from the subsequent test changes. [SHA256SUMS](SHA256SUMS) covers the host log and the 28 trial logs. The comparison scripts use strict hop checking by default. No packets in this set needed quarantine. Keep both the leading and trailing TRACE INFO replies. Only the one after TRACE STOP describes the current run.

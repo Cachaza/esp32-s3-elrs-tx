@@ -18,10 +18,12 @@ bool crsf_push(parser_t *p, uint8_t byte, rc_t *out) {
     uint8_t *b = p->bytes;
     b[p->used++] = byte;
     while (p->used) {
-        if ((b[0] == 0xee || b[0] == 0xc8) && (p->used < 2 || b[1] == 24)
+        if ((b[0] == 0xee || b[0] == 0xc8) && (p->used < 2 || b[1] == RC_LEN-2 || b[1] == RC_MAX-2)
             && (p->used < 3 || b[2] == 0x16)) {
-            if (p->used < RC_LEN) return false;
-            if (crc8(b + 2, 23) == b[25]) {
+            if (p->used < 2 || p->used < b[1]+2) return false;
+            // Accept the optional CRSF status byte in the CRC. Only unpack the
+            // 16 channels. The bench never uses commanded arming (see run).
+            if (crc8(b + 2, b[1]-1) == b[b[1]+1]) {
                 uint32_t bits = 0;
                 unsigned n = 0, pos = 3;
                 for (int i = 0; i < CHANNELS; ++i) {
@@ -42,7 +44,7 @@ bool crsf_push(parser_t *p, uint8_t byte, rc_t *out) {
 
 void link_init(link_t *l, const uint8_t uid[4], unsigned version) {
     l->version = version;
-    l->telemetry = l->ack = false;
+    l->band_sync = l->early_sync = l->telemetry = l->ack = false;
     unsigned sync = version == 4 ? 40 : 41;
     memcpy(l->uid, uid, 4);
     uint32_t seed = ((uint32_t)uid[0] << 24 | uid[1] << 16 | uid[2] << 8 | uid[3]) ^ version;
@@ -91,8 +93,19 @@ bool valid_downlink(const link_t *l, uint8_t nonce, const uint8_t data[8]) {
 
 void packet(const link_t *l, uint32_t slot, const rc_t *rc, uint8_t d[8]) {
     const uint8_t nonce = slot, index = slot / 4 % HOPS;
-    // One acquisition opportunity on every visit to the sync channel (1.28 s).
-    if (index % 80 == 0 && slot % 4 == 1) {
+    // Optional S3 fixture experiment. One extra sync every two telemetry
+    // periods during the first 80 hops. Offset 5 is slot 1 of a hop,
+    // away from the reply at offset 0 and the normal sync at slot 1.
+    bool extra = l->early_sync && l->version == 4 && l->telemetry &&
+                 slot < 80 * 4 && slot % 32 == 5;
+    // The pinned S3 searches 2440 MHz +/- 7.45 MHz. Allow at least
+    // one earlier uplink on the hop for delimiter detection. Keep slot
+    // 14 as RC: this RX plans the next reply before it processes slot 15.
+    if (l->band_sync && l->version == 4 && l->telemetry && slot < 4*HOPS && slot%4 == 2 && slot%16 != 14) {
+        unsigned ch = l->hop[index];
+        extra = ch >= 33 && ch <= 47 && ch != 40;
+    }
+    if (extra || (index % 80 == 0 && slot % 4 == 1)) {
         d[0] = 2;
         d[1] = index;
         d[2] = nonce;

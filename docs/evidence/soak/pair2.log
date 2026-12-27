@@ -1,0 +1,95 @@
+HOST cycles=1 uid=12345679 test=normal
+TX STATUS rf_build=1 uart=stale
+TX OK
+TX BUILD elf=c2d19dbcc89f46f203ae87ec35b64fe0b84ccdd3afdefda7211de8a46223c9db rxgain=32 pattern=late soak=61440 grid=1
+RX TXOFF TXOK off
+RX TXDEMO 0 TXOK demo=0
+RX TXHEAT? TXS heat temp=50 raw=36 on=0 amp=32
+RX TRACE BUILD TXS elf=74de1ebc3010f5ccd0d410570437048b706123adc949f0f1c472f163524832aa
+RX TXOUT? TXERR outputs disabled
+RX TXSER? TXERR outputs disabled
+RX TRACE FIXTURE TXS uid=12345679 slots=61440 guard=2 bytes=1228800
+RX TRACE SEEK TXS at=3608168 age=-1 did=0 took=33400 count=2 primed=47 stale=0
+RX TXACQ 8 1 TXOK acq
+RX TXACQ? TXS acq phase=0 locked=0 stage=0 sfd=0 acq=0 resets=0 synclocks=0 caps=234 inphase=0 tries=0 found=0 payload=0 got=0 crc=0 valid=0 t=3651477
+RX TRACE RECOVER 1 3840 TXOK recover=1
+RX TRACE START TXS records=0
+RX TRACE STATE TXS updates=0 age_ms=3664 lost=1 trips=0 cutoff_ms=0
+RX TXN? TXS t=3668773 valid=0 misses=0 fixed=0 fixtries=0 gain=63 rssi=0 resets=0 acks=0 tries=0 data=0 err=0 sync=0 reject=0 ratio=0 uplink=0 model=0/-1 rate=250
+RX TXLONG 1 TXOK long=1
+RX TXDEMO 1 TXOK demo=1
+RX TXON TXOK on
+TX CYCLE uid=12345679 slots=3840
+TX E (3428) esp_timer: Task is already initialized
+TX I (3428) phy_init: phy_version 712,87e8c20e,Apr 13 2026,18:51:10
+TX I (3463) esp_sdr: receiver ready, bank 0x3fcd0000
+TX I (3470) phy: error: pll_cal exceeds 2ms!!!
+TX I (3493) phy: error: pll_cal exceeds 2ms!!!
+TX PREFLIGHT temp10=450
+RX TRACE MON TXS temp=50 on=1 blocked=0 updates=362 lost=0 trips=0
+HOST probe_us=1906293
+RX TRACE MON TXS temp=50 on=1 blocked=0 updates=1256 lost=0 trips=0
+HOST probe_us=5741662
+RX TRACE MON TXS temp=49 on=1 blocked=0 updates=2152 lost=0 trips=0
+HOST probe_us=9586423
+RX TRACE MON TXS temp=49 on=1 blocked=0 updates=3046 lost=0 trips=0
+HOST probe_us=13427120
+TX FIXTURE sent=3072
+RX TXN? TXS t=19416116 valid=3589 misses=10 fixed=0 fixtries=1 gain=63 rssi=-68 resets=0 acks=36 tries=240 data=36 err=0 sync=12 reject=0 ratio=16 uplink=0 model=-1/-1 rate=250
+RX TXACQ? TXS acq phase=1 locked=1 stage=2 sfd=0 acq=1 resets=0 synclocks=1 caps=242 inphase=0 tries=1 found=1 payload=0 got=3590 crc=3590 valid=3589 t=19419934
+TX TLM captures=240 valid=240 stats=204 peak=1979 filter_cycles=33170 start_us=-650 rssi=-68 lq=98 snr_q4=127 crsf=12 last=c80a08005400000000004dee
+TX GRID 0 111111111111111111111111111111111111111111111111111111111118
+TX GRID 60 111111111111111111111111111111111111111111111111111111111118
+TX GRID 120 111111111111111111111111111111111111111111111111111111111118
+TX GRID 180 111111111111111111111111111111111111111111111111111111111118
+TX CYCLES setup_max=64536 close_max=12146 min_lead=14393
+TX TURN min_spare_cycles=136816
+TX PROFILE us=15752350 idle0=14801657 idle1=28839 heap=78436 minheap=74520 stack=5908 temp10=490
+TX WATCH renewals=4 max10=490
+TX PROOF 0 c2a0df58 00000000fe7f0100fe7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f
+TX PROOF 1 ae433f79 ff7fff7fff7fff7ffe7fff7f0100fe7f01000000000000000000000000000000
+TX PROOF 2 ce364df1 0000000000000000000000000000000000000000fe7f0100fe7fff7fff7fff7f
+TX PROOF 3 d1f27c92 ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7ffe7fff7f0100fe7f
+TX PROOF 4 77d9445a 0100000000000000000000000000000000000000000000000000000000000000
+TX PROOF 5 1196b91b 00000000fe7f0100fe7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f
+TX PROOF 6 707f733c ff7fff7fff7fff7ffe7fff7f0100fe7f01000000000000000000000000000000
+TX PROOF 7 c82c0afb 0000000000000000000000000000000000000000fe7f0100fe7fff7fff7fff7f
+TX PROOF 8 7c84aa05 ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7ffe7fff7f0100fe7f
+TX PROOF 9 fbc4c50e 0100000000000000000000000000000000000000000000000000000000000000
+TX PROOF 10 8c48d4d6 00000000fe7f0100fe7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f
+TX PROOF 11 d084dfca ff7fff7fff7fff7ffe7fff7f0100fe7f01000000000000000000000000000000
+TX PROOF 12 933f36d0 0000000000000000000000000000000000000000fe7f0100fe7fff7fff7fff7f
+TX PROOF 13 8cca01b0 ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7ffe7fff7f0100fe7f
+TX PROOF 14 803cd4ee 0100000000000000000000000000000000000000000000000000000000000000
+TX STARTUP extra=0
+TX RESULT tx=1 rc=0 frames=3600 fills=32400 misses=0 worst_cycles=41341 budget=81318 us=15873611
+RX TXOFF TXOK off
+RX TXDEMO 0 TXOK demo=0
+RX TXHEAT? TXS heat temp=50 raw=36 on=0 amp=32
+RX TRACE STOP TXS records=3589
+RX TRACE EVENT TXS event=0 index=0 iq=0 probe=0 early=0 tfix=0 cfo_milli=0 dt_milli=0
+RX TRACE RECOVER? TXS recover=1 posts=239 whole=237 fallback=2 late_max=71 planned=239 skipped=0 demoted=0 end=3840
+RX TRACE INFO TXS first=1 applied=4061803 sync=4044908 recal=0 end=0
+RX TRACE SEARCH TXS probes=816 triggers=1 locked=1
+RX TRACE REPLIES TXS cal=0 n=240 chunks=64 blocked=0
+RX TRACE CODES 0 TXS chunk=0 codes=Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0
+RX TRACE CODES 1 TXS chunk=1 codes=Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0
+RX TRACE CODES 2 TXS chunk=2 codes=Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0
+RX TRACE CODES 3 TXS chunk=3 codes=Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0Q0
+RX TRACE PAGE 0 TXS page=0 mask=f87fff7fff7fff7fff7f7f7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=7758e353 error=33 full=0 alt=0
+RX TRACE PAGE 1 TXS page=1 mask=ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=0e4a5bad error=3 full=0 alt=0
+RX TRACE PAGE 2 TXS page=2 mask=ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=9139ccd9 error=3 full=0 alt=0
+RX TRACE PAGE 3 TXS page=3 mask=ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=d625bfea error=8 full=0 alt=0
+RX TRACE PAGE 4 TXS page=4 mask=ff7fff7fff7fff7fff2fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=d8c634ba error=7 full=0 alt=2
+RX TRACE PAGE 5 TXS page=5 mask=ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff3fff7fff7fff7f digest=ac40bf32 error=6 full=1 alt=8
+RX TRACE PAGE 6 TXS page=6 mask=ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=ee625b0c error=11 full=0 alt=3
+RX TRACE PAGE 7 TXS page=7 mask=ff7fff7fff7fff7fff7fff7fef7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=63b93d33 error=3 full=3 alt=2
+RX TRACE PAGE 8 TXS page=8 mask=ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=6b6a6a21 error=3 full=0 alt=2
+RX TRACE PAGE 9 TXS page=9 mask=ff7cff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=341d4543 error=3 full=0 alt=0
+RX TRACE PAGE 10 TXS page=10 mask=ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7dff7fff7fff7fff7fff7f digest=b54f1248 error=3 full=1 alt=0
+RX TRACE PAGE 11 TXS page=11 mask=ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=d81068ca error=3 full=0 alt=0
+RX TRACE PAGE 12 TXS page=12 mask=ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=c643ec2c error=3 full=0 alt=0
+RX TRACE PAGE 13 TXS page=13 mask=ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=7b855dd0 error=3 full=0 alt=0
+RX TRACE PAGE 14 TXS page=14 mask=ff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7fff7f digest=b211a692 error=3 full=0 alt=0
+RX TRACE STATE TXS updates=3578 age_ms=863 lost=1 trips=1 cutoff_ms=504
+RX TXACQ 8 1 TXOK acq
