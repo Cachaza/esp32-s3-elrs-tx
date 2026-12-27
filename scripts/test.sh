@@ -21,3 +21,5 @@ cc -std=gnu11 -O2 -Wall -Wextra -Werror -Imain tests/filter.c -o .local/filter
 python3 tests/test_rx_acquire.py
 scripts/long_uid.sh
 python3 tests/test_recovery.py
+cc -std=c11 -O2 -Wall -Wextra -Werror -Imain tests/module.c main/link.c -o .local/module
+.local/module

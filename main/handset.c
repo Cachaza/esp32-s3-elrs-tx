@@ -59,7 +59,7 @@ void handset_stats(const uint8_t packet[8]) {
     handset_data(msg,sizeof(msg));
 }
 
-// Only the explicit RADIO command drives the single wire, after a valid RC
+// Only RADIO or the opt-in module return build drives the wire after a valid RC
 // frame. Release after the stop bit.
 static void reply_if_due(void) {
     uint8_t msg[19];
@@ -76,7 +76,7 @@ static void reply_if_due(void) {
 
 static void reader(void *arg) {
     parser_t parser = {0};
-    input_t in;
+    input_t in = {0};
     uint8_t bytes[RC_MAX];
     for (;;) {
         // Wait for input, then drain without waiting for a full buffer.
@@ -87,7 +87,7 @@ static void reader(void *arg) {
         byte_count += n;
         for (int i = 0; i < n; ++i) {
             if (crsf_push(&parser,bytes[i],&in.rc)) {
-                in.at = esp_timer_get_time();
+                input_stamp(&in,esp_timer_get_time());
                 xQueueOverwrite(latest,&in);
                 if (i == n-1) reply_if_due();
             }
@@ -107,7 +107,7 @@ static void simulator(void *arg) {
         uint32_t request = ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
         fixture_mode_t mode = request & 255;
         unsigned blocks = mode == FIX_DROP ? 1 : 3;
-#if BENCH_ENDURANCE
+#if BENCH_ENDURANCE || MODULE_CHECK
         if (mode == FIX_CYCLE) blocks = (request>>8)/(80*4);
 #endif
         TickType_t tick = xTaskGetTickCount();
@@ -115,7 +115,7 @@ static void simulator(void *arg) {
         for (unsigned n=0; generating && n < blocks*block; ++n) {
             // The fixture RX generally needs the second sync to enable its
             // channel updates. Center transitions between sync opportunities.
-#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS || MODULE_CHECK
             const uint8_t *frame = vectors[n%(3*block)>=3*block/2 && n%(3*block)<5*block/2];
 #else
             const uint8_t *frame = vectors[(n/block)&1];

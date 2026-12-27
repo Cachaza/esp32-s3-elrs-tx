@@ -2,7 +2,11 @@
 #pragma once
 #include "link.h"
 enum { STALE_US = 4*SLOT_US }; // bench cutoff after one missed hop dwell
-typedef struct { rc_t rc; int64_t at; } input_t;
+typedef struct { rc_t rc; int64_t at, since; } input_t;
+static inline void input_stamp(input_t *in, int64_t stamp) {
+    if (!in->at || stamp-in->at>STALE_US) in->since=stamp;
+    in->at=stamp;
+}
 void handset_init(void);
 bool handset_fresh(input_t *in);
 void handset_invert(bool invert);

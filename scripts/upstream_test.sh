@@ -38,9 +38,13 @@ extract() {
     for name in "$@"; do
         awk -v name="$name" -v file="$file" '
             !on && /^[A-Za-z#]/ && !/;[ \t]*$/ && match($0, "(^|[ *:])" name "\\(") {
-                on = 1; ++found; printf "#line %d \"%s\"\n", NR, file }
+                on = 1; ++found;
+                if (prev ~ /^#if /) { printf "#line %d \"%s\"\n%s\n", NR - 1, file, prev }
+                else { printf "#line %d \"%s\"\n", NR, file }
+            }
             on { print }
             on && /^}/ { on = 0 }
+            { prev = $0 }
             END { if (found != 1 || on) {
                 printf "%s: found %d definitions of %s\n", file, found, name > "/dev/stderr"; exit 1 } }
         ' "$file"
@@ -85,13 +89,37 @@ build() {
     "$CXX" "${flags[@]}" -c "tests/upstream/$(tr A-Z a-z <<<"$role").cpp" -o "$dir/test.o"
 }
 
+build_v4_acq() {
+    local src=upstream/ExpressLRS/src dir=$out/v4-ACQ f flags
+    mkdir -p "$dir"
+    flags=(-std=gnu++20 -w "${san[@]}" -DTARGET_NATIVE -DTARGET_RX -DCRSF_RX_MODULE
+           -DPROGMEM= -DELRS=4 -DPOWER_OUTPUT_VALUES_COUNT=4 -DPOWER_OUTPUT_VALUES_DUAL_COUNT=0
+           -I"$dir" -Itests/upstream -Imain -I"$c5" -I"$src/include")
+    for f in "$src"/lib/*/; do flags+=("-I$f"); done
+    extract "$src/src/rx_main.cpp" \
+        checkGeminiMode minLqForChaos getRFlinkInfo SetRFLinkRate HandleFHSS \
+        LinkStatsToOta GenerateOtaDataDl HandleSendDataDl HandleFreqCorr \
+        updatePhaseLock HWtimerCallbackTick switchAntenna updateDiversity \
+        HWtimerCallbackTock LostConnection TentativeConnection GotConnection \
+        ProcessRfPacket_RC updateSwitchModePendingFromOta ProcessRfPacket_SYNC \
+        ProcessRFPacket RXdoneISR TXdoneISR updateTelemetryBurst cycleRfMode \
+        updateSwitchMode main_loop >"$dir/rx_acquire.inc"
+    for f in "$out"/v4-RX/*.o; do
+        [[ $(basename "$f") == test.o ]] || cp "$f" "$dir/"
+    done
+    "$CXX" "${flags[@]}" -c tests/upstream/acquire.cpp -o "$dir/test.o"
+}
+
 link_test() {
     local dir=$out/$1
     "$CXX" "${san[@]}" "$dir"/*.o "$out/link.o" "$out/elrs4_ota.o" "$out/flrc_codec.o" -lm -o "$dir/test"
 }
 
 for v in 3 4; do for role in TX RX; do build $v $role; link_test v$v-$role; done; done
+build_v4_acq
+link_test v4-ACQ
 for v in 3 4; do for role in TX RX; do "$out/v$v-$role/test"; done; done
+"$out/v4-ACQ/test"
 echo "main/link.c matches ExpressLRS 3 and 4 in every compared case"
 $self_check || exit 0
 
@@ -136,5 +164,11 @@ v4-RX|s/d\[6\] |= 64/d[6] |= 0/
 v4-TX|s/d\[0\] < 2 \&\&/d[0] < 3 \&\&/
 v4-TX|s/packet\[2\]>>7,27/packet[3]>>7,27/
 v4-TX|s/0xd5 : 0/0xd4 : 0/
+v4-ACQ|s/index % 80 == 0/index % 160 == 0/
+v4-ACQ|s/version == 4 ? 40 : 41/version == 4 ? 39 : 41/
+v4-ACQ|s/slot \/ 4 % HOPS/slot \/ 5 % HOPS/
+v4-ACQ|s/d\[1\] = index;/d[1] = (index + 1) % HOPS;/
+v4-ACQ|s/d\[2\] = nonce;/d[2] = nonce + 1;/
+v4-ACQ|s/d\[3\] = 27;/d[3] = 28;/
 EDITS
 echo "self-check: all $caught broken copies of link.c were caught"

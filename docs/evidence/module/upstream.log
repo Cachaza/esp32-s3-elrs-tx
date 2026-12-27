@@ -1,0 +1,39 @@
+v3 hop tables: 20000 UIDs identical
+v3 channel sweep: 524288 encodings byte-exact
+v3 handset frames: 20000 parsed or rejected as expected
+v3 TX schedule: 557056 packets byte-exact (1792 sync), 0 listening slots, 256 UIDs
+v3 RX sessions: 256 cold starts, 280348 packets decoded, 30948 dropped, 256 foreign syncs ignored
+v4 downlink: 32832 accepted and 4227008 rejected as upstream, 16384 handset stats frames equal
+v4 hop tables: 20000 UIDs identical
+v4 channel sweep: 1048576 encodings byte-exact
+v4 handset frames: 20000 parsed or rejected as expected
+v4 extended CRSF: 256 status bytes accepted and 256 corrupted frames rejected
+v4 TX schedule: 1079296 packets byte-exact (3584 sync), 34816 listening slots, 256 UIDs
+Early sync experiment
+v4 TX schedule: 522240 packets byte-exact (4352 sync), 34816 listening slots, 256 UIDs
+Search-band sync experiment
+v4 TX schedule: 522240 packets byte-exact (9774 sync), 34816 listening slots, 256 UIDs
+v4 TX reproduced the rejected slot 2908 bytes from legal inputs
+v4 RX sessions: 256 cold starts, 271366 packets decoded, 30202 dropped, 256 foreign syncs ignored
+v4 ack loop: 6390 CRSF messages intact over 61440 replies, 147380 packets dropped
+v4 nominal SX1280 scan: 10 rates, 13435 ms cycle, 1408 ms at 250 Hz, 3968/13435 starting phases see sync, disconnect after >3000 ms, tentative timeout >2500 ms
+Early sync experiment
+v4 RX sessions: 256 joins at slot 1 with additional syncs, 262258 packets decoded, 29582 dropped, 256 foreign syncs ignored
+Search-band sync experiment
+v4 RX sessions: 256 joins at slot 1 with additional syncs, 262769 packets decoded, 29071 dropped, 256 foreign syncs ignored
+v4 RX pre-tuned to each extra sync: 2560 accepted, no scan simulated
+v4 RX pre-tuned to each extra sync: 8008 accepted, no scan simulated
+v4 RX accepted CRC and unpacked arm high at slot 2908
+v4 ACQ nominal SX1280 fast-scan table: 10 rates, 13445 ms cycle (1409 ms at 250 Hz, 1 ms loop)
+v4 ACQ fast-forward equivalence: 64 boundary/sampled phases bit-exact vs 1 ms loop
+v4 ACQ continuous full phase sweep: 13445/13445 (100%) locked | connected min/med/p95/max = 20.00/6420.00/11540.00/12820.00 ms | first-RC max = 12859.33 ms | tent->conn min/max = 16.67/16.67 ms
+v4 ACQ 3.84s burst full phase sweep: 3966/13445 phases (29.50%) tentative/connected/RC (vs idealized 3968/13435 = 29.53% zero-TOA opportunity model)
+v4 ACQ sub-ms & multi-UID sweep: 400/400 sub-ms edge phases + 384/384 (12 visits x 16 UIDs x TLM off/1:16) + 3 resume delays locked
+v4 ACQ boot initial rate: saved-250Hz 1280/1280 TX delays locked in <=20.00 ms from TX start; saved-rate0 scanned to 250Hz and locked at 3860.00 ms (tim_locked at 4861.00 ms)
+v4 ACQ clock drift: 13 simulated offsets from -500 to +500 ppm locked, peak locked Tock error 12.136 us, foreign sync ignored
+v4 ACQ known stall: +50 ppm, 800 ms loss after sync, 20 us resume: no RC in 30 s. First RC at 855.328 ms with 50 us resume or 2619.328 ms if slot 321 also dropped.
+v4 ACQ no RC by 30 s for UID index 1, seed 10208621781237034545. First RC at 39755.328 ms
+v4 ACQ no RC by 30 s for UID index 5, seed 5181797551826657549. First RC at 37179.328 ms
+v4 ACQ burst drops & reacquisition: 8/9 tentative drop cases recovered; tentative >2500ms aborted & reacquired at 3.84s; connected 500/1500/2500ms rode through at 0/+-100/+-200ppm; long-session disconnect scanned (12 rate cfgs) vs lock_on_first_connection (2 rate cfgs); 3-cycle reacq at +-100ppm & 14/16 20%-loss scans locked (short reacq wait <=1260 ms)
+main/link.c matches ExpressLRS 3 and 4 in every compared case
+self-check: all 30 broken copies of link.c were caught

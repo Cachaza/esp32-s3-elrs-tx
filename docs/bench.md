@@ -15,7 +15,7 @@ The tests for [ExpressLRS 3.6.4](https://github.com/ExpressLRS/ExpressLRS/tree/b
 - **Timing.** The standard commands run at most one sequence of 240 hops. The [endurance fixture](endurance.md) runs four sequences and requires the dedicated TX and RX images. With four slots per hop and 4 ms per slot, that's 960 slots in 3.84 seconds. The radio visits the sync frequency every 80 hops. With telemetry enabled, 60 slots are set aside for replies. Setup takes a little longer.
 - **Bench limits.** The driver uses its lowest gain setting. The firmware forces CH3 and CH5 low and stops live scheduling at the first 4 ms slot check more than 16 ms after a valid RC parse. That's one hop. Those channels assume the usual throttle and arm mapping. Check your own mapping before connecting anything.
 
-There's no continuous mode, on-air binding wizard, model match, handset configuration menu, dynamic power or listen-before-talk. [Check the signal and pinout](handset.md) before connecting a handset.
+The [standalone build](module.md) can run continuously on fresh CRSF input. There's no on-air binding wizard, model match, handset configuration menu, dynamic power or listen-before-talk. [Check the signal and pinout](handset.md) before connecting a handset.
 
 ### Testing a stock receiver
 

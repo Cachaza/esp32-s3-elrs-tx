@@ -1,0 +1,13 @@
+HOST tx=ded453b5b92affdb2d0a106fbaa6c5a03d99371e46441908671e94fddf81a47d rx=-
+TX MODULE rf=0 check=1 return=0 elf=ded453b5b92affdb2d0a106fbaa6c5a03d99371e46441908671e94fddf81a47d
+TX WAIT input
+TX STREAM start_us=19383
+TX FIXTURE sent=6400
+TX SESSION restarted=0 temp10=0 min_yield_us=947
+TX STOP rc=-61 frames=7454 windows=496 periods=2 misses=0 age_us=16587 max_us=12587 low=5037 high=2392 slot2908=74000004c0bf2b64
+TX WAIT input
+TX STREAM start_us=19479
+TX FIXTURE sent=259
+TX SESSION restarted=0 temp10=0 min_yield_us=0
+TX STOP rc=-61 frames=254 windows=16 periods=0 misses=0 age_us=16585 max_us=12585 low=253 high=0 slot2908=0000000000000000
+TX DONE

@@ -37,9 +37,52 @@ static uint32_t *banks[3];
 static uint32_t worst, misses, fills, completed;
 static inline uint32_t now(void) { return esp_cpu_get_cycle_count(); }
 
-#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS || (BENCH_MODULE && BENCH_RF)
 #include "hal/temperature_sensor_ll.h"
 extern int16_t phy_get_tsens_value(void);
+#endif
+#if BENCH_MODULE
+#include "module.h"
+#include "esp_system.h"
+#if !CONFIG_ESP_TASK_WDT_PANIC || !CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1 || CONFIG_ESP_TASK_WDT_TIMEOUT_S != 5
+#error "Module requires the 5 s panic watchdog on idle 1"
+#endif
+_Static_assert(configTICK_RATE_HZ==1000, "module requires 1 ms ticks");
+static int64_t session_since, last_age;
+static unsigned periods, windows, max_age, low, high, min_yield;
+static bool restarted;
+static int temp10;
+static uint8_t witness[8];
+#if MODULE_CHECK && BENCH_RF
+// The generator and the radio start on independent clocks. Preserve actual
+// CH1 and ACK choices plus a digest of every byte handed to wave_packet.
+static uint16_t axis[MODULE_PERIOD/16], confirms[MODULE_PERIOD/16];
+static uint32_t tx_digest=2166136261u;
+static void record_input(unsigned slot, const uint8_t d[8]) {
+    unsigned i=(slot-1)/16;
+    uint16_t mask=1u<<((slot-1)%16);
+    if (!(d[0]&3)) {
+        if (d[1]==255) axis[i]|=mask;
+        if (d[6]&64) confirms[i]|=mask;
+    }
+    for (unsigned j=0;j<8;++j) tx_digest=(tx_digest^d[j])*16777619u;
+}
+#endif
+static int module_check(void) {
+    // Same 60 C bench trip and 3.84 s sampling period as the soak image.
+#if BENCH_RF
+    temp10=10*phy_get_tsens_value()-temperature_sensor_ll_load_calib_param();
+    if (temp10>=600) return -EOVERFLOW;
+#endif
+    return 0;
+}
+static bool cancelled(void) {
+    int c=getchar();
+    clearerr(stdin);
+    return c!=EOF;
+}
+#endif
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
 #if BENCH_SOAK
 #include "soak.h"
 enum { MAX_SLOTS = SLOTS };
@@ -166,6 +209,10 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
     if (transmit) {
         int r = prepare_radio();
         if (r) return r;
+#if BENCH_MODULE
+        if ((r=module_check())) return r;
+        handset_return(MODULE_RETURN);
+#endif
 #if BENCH_ENDURANCE
         // The PHY powers TSENS. Reading it earlier hangs on a cold boot.
         if (mode == FIX_CYCLE) {
@@ -182,11 +229,31 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
     if (fixture) fixture_start(mode, slots);
     input_t in = {0};
     for (int i = 0; i < CHANNELS; ++i) in.rc.ch[i] = 992;
+#if BENCH_MODULE
+    // At least one full idle tick even on an immediate reconnect. Start close
+    // to the next tick boundary for the periodic one-tick telemetry yield.
+    vTaskDelay(2);
+    if (cancelled()) return -ECANCELED;
+#endif
     // Use the same setup window on the first frame as between frames.
     uint32_t target = now() + SLOT_US * CPU - BANKS * BANK_CYCLES;
+#if BENCH_MODULE
+    for (unsigned slot = 1; ; slot=module_next(slot), target += SLOT_US * CPU) {
+#else
     for (unsigned slot = 1; slot <= slots; ++slot, target += SLOT_US * CPU) {
+#endif
         if (live) {
-            if (!handset_fresh(&in)) {
+            bool fresh=handset_fresh(&in);
+#if BENCH_MODULE
+            last_age=esp_timer_get_time()-in.at;
+            restarted=in.since!=session_since;
+            if (restarted || last_age>STALE_US) return -ENODATA;
+#if MODULE_CHECK && BENCH_RF
+            if (periods) return -ETIMEDOUT;
+#endif
+            if (fresh && last_age>max_age) max_age=last_age;
+#endif
+            if (!fresh) {
 #if !BENCH_RF
                 if (fixture && in.at)
                     printf("CUTOFF age_us=%lld slot=%u\n",esp_timer_get_time()-in.at,slot);
@@ -198,6 +265,23 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
             in.rc.ch[0] = ((slot-1) / 320) & 1 ? 1811 : 172;
         }
         in.rc.ch[2] = in.rc.ch[4] = 172; // no throttle or arm in this fixture
+#if BENCH_MODULE
+        if (slot%MODULE_REPLY_SLOT==0) {
+            if (cancelled()) return -ECANCELED;
+            if (slot%SLOTS==0) {
+                uint32_t t=now();
+                vTaskDelay(1);
+                uint32_t elapsed=now()-t;
+                if (elapsed<min_yield) min_yield=elapsed;
+            }
+            if (slot==MODULE_PERIOD) ++periods;
+            ++windows;
+#if !BENCH_RF
+            while ((int32_t)(target+BANKS*BANK_CYCLES-now())>0) {}
+            continue;
+#endif
+        }
+#endif
 #if BENCH_RF
         if (link_state.telemetry) link_state.ack = telemetry_ack();
         if (link_state.telemetry && slot % TLM_DENOM == 0) {
@@ -208,6 +292,9 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
 #endif
             int r = telemetry_capture(slot,target);
             if (r) return r;
+#if BENCH_MODULE
+            if (slot%SLOTS==0 && (r=module_check())) return r;
+#endif
             // Give the decoder the saved mixer time before preparing TX.
             // Resume at the nominal end of nine banks. An ordinary uplink
             // also has a radio close step that a listening slot skips.
@@ -227,7 +314,7 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
                 return -EOVERFLOW;
 #endif
 #endif
-            if (slot < slots) {
+            if (!slots || slot < slots) {
                 uint32_t resume = target + BANKS * BANK_CYCLES;
                 int32_t spare = (int32_t)(resume - now());
                 if (spare < min_rx_spare) min_rx_spare = spare;
@@ -238,6 +325,17 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
 #endif
         uint8_t d[8];
         packet(&link_state, slot, &in.rc, d);
+#if BENCH_MODULE
+        if (!module_packet_ok(slot,d)) return -EBADMSG;
+        if (slot==2908) memcpy(witness,d,sizeof witness);
+#if MODULE_CHECK && BENCH_RF
+        record_input(slot,d);
+#endif
+        if (!(d[0]&3)) {
+            low+=in.rc.ch[0]==172;
+            high+=in.rc.ch[0]==1811;
+        }
+#endif
 #if BENCH_ENDURANCE
         if (mode==FIX_CYCLE) observe_packet(slot,d);
 #endif
@@ -278,12 +376,16 @@ static int run(bool transmit, bool live, bool fixture, fixture_mode_t mode, unsi
                 if ((int32_t)(now() - at) >= DEADLINE) ++misses;
             }
             while ((int32_t)(target + BANKS*BANK_CYCLES - now()) > 0) {}
+#if BENCH_MODULE
+            if (misses) return -ETIME;
+#endif
         }
         ++completed;
     }
     return misses ? -ETIME : 0;
 }
 
+#if !BENCH_MODULE
 static bool hex(const char *s, uint8_t *out, unsigned n) {
     if (strlen(s) != 2*n) return false;
     for (unsigned i = 0; i < 2*n; ++i) {
@@ -493,6 +595,10 @@ static void console(void *arg) {
     }
 }
 
+#else
+#include "module_task.h"
+#endif
+
 void app_main(void) {
     setvbuf(stdin, NULL, _IONBF, 0);
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -502,4 +608,9 @@ void app_main(void) {
 #endif
     BaseType_t ok = xTaskCreatePinnedToCore(console,"bench",8192,NULL,5,NULL,1);
     assert(ok == pdPASS);
+#if BENCH_MODULE
+    // IDF logs "Returned from app_main" concurrently with the identity
+    // banner on core 1. End this task here to keep the serial line intact.
+    vTaskDelete(NULL);
+#endif
 }

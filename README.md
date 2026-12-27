@@ -6,9 +6,9 @@ The ESP32-S3 generates the LoRa waveform on board, follows the ExpressLRS hoppin
 
 [![ExpressLRS 4.x bench test. The receiver decoded channel 1 at 988, 2012 and 988 µs. The transmitter received link statistics and a simulated 8.4 V, 77% battery reading.](docs/link.svg)](docs/evidence/fixture4.log#L8-L15)
 
-[Build and flash](docs/bench.md) · [Validation](docs/validation.md) · [Original demo](docs/results.md) · [Raw logs](docs/evidence/) · [Handset interface](docs/handset.md)
+[Standalone module](docs/module.md) · [Build and flash](docs/bench.md) · [Validation](docs/validation.md) · [Original demo](docs/results.md) · [Raw logs](docs/evidence/) · [Handset interface](docs/handset.md)
 
-> **Bench only.** In [one of the longer tests](docs/endurance.md#a-bad-channel-update-passed-crc), the S3 receiver accepted a packet with the arm bit high while the test generator held it low. Physical outputs were disabled. The cause is still open. Keep tests isolated and disconnect actuators. Do not fly with this firmware.
+> **Bench only.** In [one of the longer tests](docs/endurance.md#a-bad-channel-update-passed-crc), the S3 receiver accepted a packet with the arm bit high while the test generator held it low. Physical outputs were disabled. I reproduced [a possible decoder failure](docs/incident.md) offline. The original cause is still open. Keep tests isolated and disconnect actuators. Do not fly with this firmware.
 
 ## Original demo
 
@@ -37,7 +37,7 @@ The [upstream comparison](docs/upstream.md) checks packet bytes, hopping and tel
 
 With longer receiver recordings enabled, the S3 applied **99.925% and 99.911% of RC updates** in [two 245.76-second runs](docs/rc-loss.md) at 250 Hz. Each run included 57,408 scheduled RC updates and 3,840 telemetry windows. The transmitter decoded 3,836 replies both times (99.896%), one reply short of my 99.9% target. The [earlier tests](docs/soak.md) cover tuning and reply timing.
 
-The default builds stop after 3.84 seconds. The longer tests use separate firmware. A physical handset and a stock ExpressLRS receiver still need testing. Range, sustained operation beyond these runs, vehicle failsafe behavior and RF emissions are unverified.
+The default builds stop after 3.84 seconds. The [standalone bench build](docs/module.md) starts on fresh CRSF input and stops when input expires. It keeps throttle and arm low. The [receiver simulation](docs/upstream.md#4x-acquisition-and-reconnection) includes one reproducible acquisition stall after a burst of lost packets. A physical handset and a stock ExpressLRS receiver still need testing. Range, sustained operation beyond these runs, vehicle failsafe behavior and RF emissions are unverified.
 
 ## Quick start
 
